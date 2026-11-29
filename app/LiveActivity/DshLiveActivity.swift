@@ -314,3 +314,47 @@ private enum Label {
         return state.others > 0 ? base + String(localized: " · 另有 \(state.others) 个") : base
     }
 }
+
+/// 实时活动上那句嘴硬：一个表情加一行小字，随阶段换。审批的时候让位给按钮，不画。
+private struct Quip: View {
+    let state: DshActivityAttributes.ContentState
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Text(Self.face(state)).font(.caption2)
+            Text(Self.line(state))
+                .font(.caption2.italic())
+                .foregroundStyle(.tertiary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.85)
+        }
+    }
+
+    private static func face(_ state: DshActivityAttributes.ContentState) -> String {
+        switch state.phase {
+        case .running: return "😤"
+        case .approval: return "🙄"
+        case .question: return "🤨"
+        case .done: return "😏"
+        }
+    }
+
+    private static func line(_ state: DshActivityAttributes.ContentState) -> String {
+        let seed = Int(state.startedAt.timeIntervalSince1970) + state.title.count
+        switch state.phase {
+        case .running:
+            return pick(["正干着呢，别催", "手别停，我这就好", "看着呢，别急"], seed)
+        case .approval:
+            return pick(["要你点头呢，快点", "好还是不好，说句话", "这东西我不敢自己批"], seed)
+        case .question:
+            return pick(["问你个事，别装没看见", "有个问题，回我", "看这儿，等你答"], seed)
+        case .done:
+            return pick(["干完了，哼", "这就完了，夸我", "收工，别谢我"], seed)
+        }
+    }
+
+    private static func pick(_ lines: [String], _ seed: Int) -> String {
+        guard !lines.isEmpty else { return "" }
+        return lines[abs(seed) % lines.count]
+    }
+}
