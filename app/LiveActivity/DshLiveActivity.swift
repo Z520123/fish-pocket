@@ -167,7 +167,11 @@ private struct LockScreenView: View {
             } else {
                 StepLine(state: state).font(.subheadline)
             }
-            if let approval = state.approval { ApprovalButtons(approval: approval).padding(.top, 4) }
+            if let approval = state.approval {
+                ApprovalButtons(approval: approval).padding(.top, 4)
+            } else {
+                Quip(state: state)
+            }
         }
         .padding(16)
     }
@@ -252,7 +256,7 @@ private struct CompactLeading: View {
             } else {
                 Dot(phase: state.phase)
             }
-            Mark()
+            FaceMark(phase: state.phase)
         }
         .padding(.leading, 2)
     }
@@ -265,13 +269,33 @@ private struct CompactLeading: View {
 
         var body: some View {
             if limited {
-                Mark().foregroundStyle(Tint.of(state.phase))
+                FaceMark(phase: state.phase)
             } else {
                 CompactLeading.full(state)
             }
         }
     }
     #endif
+}
+
+/// 紧凑态左边那个随状态变的表情：收起来时也能一眼看出它在干什么。
+private struct FaceMark: View {
+    let phase: DshActivityAttributes.ContentState.Phase
+
+    var body: some View {
+        Text(face)
+            .font(.system(size: 15))
+            .contentTransition(.symbolEffect(.replace))
+    }
+
+    private var face: String {
+        switch phase {
+        case .running: return "😤"
+        case .approval: return "🙄"
+        case .question: return "🤨"
+        case .done: return "😏"
+        }
+    }
 }
 
 /// The brand mark: the Dynamic Island has no room for the full name.
