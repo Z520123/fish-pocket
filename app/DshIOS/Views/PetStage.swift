@@ -42,6 +42,8 @@ struct PetStage: View {
     @State private var dragX: CGFloat = 0
     /// 还有多少拍轮到自己嘟囔一句。
     @State private var mutterIn = Int.random(in: 700...1500)
+    /// 现在朝哪边：1 往右、-1 往左。往左走要翻身，不然看着像倒着走。
+    @State private var facing: CGFloat = 1
 
     private let clock = Timer.publish(every: 0.05, on: .main, in: .common).autoconnect()
     private let bubbleTimer = Timer.publish(every: 2.4, on: .main, in: .common).autoconnect()
@@ -94,7 +96,7 @@ struct PetStage: View {
                         .allowsHitTesting(false)
                 }
                 if let rig {
-                    PetRigView(rig: rig, mood: rigMood)
+                    PetRigView(rig: rig, mood: rigMood, facing: facing)
                         .frame(width: w, height: h)
                         .contentShape(Rectangle())
                 } else {
@@ -292,6 +294,9 @@ struct PetStage: View {
         }
 
         liveRatio = next
+        // 朝哪边走就朝哪边站；走的时候才翻，停着不动不来回翻。
+        let heading: CGFloat = goal >= now ? 1 : -1
+        if heading != facing { facing = heading }
         // 到地方了：站住，三成概率乐一下。
         if abs(goal - next) < stride / 2 {
             storedRatio = Double(next)

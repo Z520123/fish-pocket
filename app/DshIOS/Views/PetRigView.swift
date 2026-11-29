@@ -11,6 +11,9 @@ import SwiftUI
 struct PetRigView: View {
     let rig: PetRig
     var mood: PetRigMood = .idle
+    /// 朝哪边走：1 往右，-1 往左。她是 3/4 侧身朝右画的，往左走要整只镜像过去，
+    /// 不然腿还在朝右迈，看着像倒着走。
+    var facing: CGFloat = 1
 
     /// 弹簧的状态要跨帧留着，所以是引用类型；在绘制里推进它不算改 SwiftUI 状态。
     @State private var springs = PetSprings()
@@ -31,6 +34,12 @@ struct PetRigView: View {
         guard size.width > 1 else { return }
         var g = ctx
         g.scaleBy(x: size.width / 256, y: size.height / 256)
+        // 转身：绕身体中线镜像。整只翻过去，脸、头发、腿全都跟着，就是转了个身。
+        if facing < 0 {
+            g.translateBy(x: 128, y: 0)
+            g.scaleBy(x: -1, y: 1)
+            g.translateBy(x: -128, y: 0)
+        }
 
         let dt = springs.advance(t)
         let pose = settled(mood.pose(at: t), dt: dt)
