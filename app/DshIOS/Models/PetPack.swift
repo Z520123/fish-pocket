@@ -13,6 +13,8 @@ struct PetPack: Identifiable, Equatable {
     let author: String
     let dir: URL
     let animations: [String: PetAnim]
+    /// 分件模型（Live2D 式）：包里有 `rig/model.json` 时它不为空，这时不用图集，按层实时画。
+    let rig: PetRig?
 
     static func == (a: PetPack, b: PetPack) -> Bool { a.id == b.id }
 
@@ -48,14 +50,17 @@ struct PetPack: Identifiable, Equatable {
                 fps: min(max(fps, 2), 24)
             )
         }
-        guard !animations.isEmpty else { return nil }
+        // 分件模型：包里有 rig/model.json 就走分层渲染，图集可以一个都没有。
+        let rig = PetRig.load(packDir: dir)
+        guard !animations.isEmpty || rig != nil else { return nil }
         let id = (root["id"] as? String) ?? dir.lastPathComponent
         return PetPack(
             id: id,
             name: (root["name"] as? String) ?? id,
             author: (root["author"] as? String) ?? "",
             dir: dir,
-            animations: animations
+            animations: animations,
+            rig: rig
         )
     }
 }

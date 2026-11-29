@@ -73,7 +73,11 @@ struct DshLiveActivity: Widget {
                         } else {
                             StepLine(state: state).font(.subheadline)
                         }
-                        if let approval = state.approval { ApprovalButtons(approval: approval).padding(.top, 4) }
+                        if let approval = state.approval {
+                            ApprovalButtons(approval: approval).padding(.top, 4)
+                        } else {
+                            Quip(state: state).padding(.top, 1)
+                        }
                     }
                     .padding(.horizontal, 4)
                 }

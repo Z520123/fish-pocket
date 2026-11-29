@@ -40,9 +40,22 @@ struct PetStage: View {
     @State private var reacting = false
     @State private var bubble: String?
     @State private var dragX: CGFloat = 0
+    /// 还有多少拍轮到自己嘟囔一句。
+    @State private var mutterIn = Int.random(in: 700...1500)
 
     private let clock = Timer.publish(every: 0.05, on: .main, in: .common).autoconnect()
     private let bubbleTimer = Timer.publish(every: 2.4, on: .main, in: .common).autoconnect()
+
+    /// 闲着没事自己嘟囔的几句。
+    private static let mutter = [
+        "看什么看，没见过偷懒的？",
+        "哼，才没有在等你",
+        "你忙你的，我歇会儿",
+        "这活儿什么时候能完啊…",
+        "别以为我在发呆，我在思考",
+        "水有点凉，不过还行",
+        "再戳我就打你了"
+    ]
 
     private var pointScale: CGFloat {
         switch Int(sizeRaw) {
@@ -56,8 +69,11 @@ struct PetStage: View {
         GeometryReader { geo in
             let spec = currentSpec
             let k = pointScale
-            let w = spec.anim.box.width * k
-            let h = spec.anim.box.height * k
+            // 分件模型的包按 256 画布算尺寸；普通宠物包还是按图集的 box 量。
+            let rig = store.current?.rig
+            let box = rig != nil ? CGSize(width: 56, height: 56) : spec.anim.box.size
+            let w = box.width * k
+            let h = box.height * k
             let margin: CGFloat = 10
             let leftEdge = w / 2 + 4
             let rightEdge = max(leftEdge, geo.size.width - w / 2 - margin)
@@ -77,7 +93,13 @@ struct PetStage: View {
                         .transition(.opacity.combined(with: .scale(scale: 0.9)))
                         .allowsHitTesting(false)
                 }
-                sprite(spec, k: k)
+                if let rig {
+                    PetRigView(rig: rig, mood: rigMood)
+                        .frame(width: w, height: h)
+                        .contentShape(Rectangle())
+                } else {
+                    sprite(spec, k: k)
+                }
             }
             .fixedSize()
             .contentShape(Rectangle())
@@ -113,6 +135,14 @@ struct PetStage: View {
             } else {
                 idleTicks = 0
             }
+            // 闲久了偶尔自己嘟囔一句。
+            if quiet, bubble == nil, hitEdge == 0 {
+                mutterIn -= 1
+                if mutterIn <= 0 {
+                    mutterIn = Int.random(in: 700...1800)
+                    bubble = Self.mutter.randomElement()
+                }
+            }
         }
         .onReceive(bubbleTimer) { _ in
             if bubble != nil { bubble = nil }
@@ -136,7 +166,15 @@ struct PetStage: View {
 
     /// 现在该画哪一只：点一下的反应 > 宠物包 > 内置，按当前状态取动作。
     private var currentSpec: PetSpec {
-        if !store.usingBuiltin, let pack = store.current {
+        // 内置那只走 3D，用不到图集，别白解码 PNG。
+        if store.usingBuiltin {
+            return PetSpec(image: nil, anim: PetAnimation.idle.anim)
+        }
+        // 分件模型同样实时画，不用图集。
+        if store.current?.rig != nil {
+            return PetSpec(image: nil, anim: PetAnimation.idle.anim)
+        }
+        if let pack = store.current {
             if let packReaction, let image = store.image(for: packReaction) {
                 return PetSpec(image: image, anim: packReaction)
             }
@@ -158,6 +196,33 @@ struct PetStage: View {
         }
         let builtin = builtinAnimation
         return PetSpec(image: builtin.image(), anim: builtin.anim)
+    }
+
+    /// 分件模型那只现在该摆什么：反应 > 干完活的开心 > 撞边 > 走路 > 状态本身。
+    private var rigMood: PetRigMood {
+        if let action = bus.action {
+            switch action {
+            case .idle: return .idle
+            case .thinking: return .thinking
+            case .working: return .working
+            case .happy: return .happy
+            case .sleeping: return .sleeping
+            case .alert: return .alert
+            }
+        }
+        if builtinReaction != nil { return .pat }
+        if celebrating { return .happy }
+        if hitEdge < 0 { return .bumpLeft }
+        if hitEdge > 0 { return .bumpRight }
+        if roamGoal != nil { return .walk }
+        switch mood {
+        case .idle: return .idle
+        case .thinking: return .thinking
+        case .working: return .working
+        case .happy: return .happy
+        case .sleeping: return .sleeping
+        case .alert: return .alert
+        }
     }
 
     /// 内置那只现在该播哪一段：反应 > 干完活的开心 > 撞边 > 走路 > 状态本身。
@@ -216,7 +281,7 @@ struct PetStage: View {
             roamGoal = hit < 0 ? CGFloat.random(in: 0.45...1) : CGFloat.random(in: 0...0.55)
             Haptics.tap()
             withAnimation(.spring(response: 0.25, dampingFraction: 0.45)) { pop = 9 }
-            bubble = ["哎哟", "到边了", "这边过不去", "撞墙了"].randomElement()
+            bubble = ["哎哟，撞到了", "这边有墙啦", "喂，这墙跟你有仇吧", "回不去了…"].randomElement()
             Task { @MainActor in
                 try? await Task.sleep(for: .seconds(0.9))
                 withAnimation(.easeOut(duration: 0.2)) { pop = 0 }
@@ -295,7 +360,7 @@ struct PetStage: View {
         } else {
             builtinReaction = Bool.random() ? .reactLeft : .reactRight
         }
-        bubble = ["在的", "戳我干嘛", "要干活吗", "好耶"].randomElement()
+        bubble = ["戳什么戳", "干嘛呀，正忙着呢", "哼，才不是想你", "有事说事"].randomElement()
         Task { @MainActor in
             try? await Task.sleep(for: .seconds(1.4))
             builtinReaction = nil

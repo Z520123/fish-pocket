@@ -47,6 +47,11 @@ enum WhatsNew {
     /// Newest first. Until the app reaches an entry's version (and build, when it names one),
     /// the entry is not shown. Entries of one version are shown together, newest first.
     static let releases: [Release] = [
+        Release(version: "1.2.2", build: 126, features: [
+            Feature(symbol: "sparkles",
+                    title: "桌宠能换成本体了",
+                    detail: "宠物包开始支持分件模型：一只角色拆成几十层，眼睛会眨、尾巴会摆、身子跟着呼吸起伏，也会按智能体的状态换表情。在设置里导入形象包就能换上。"),
+        ]),
         Release(version: "1.2.2", build: 125, features: [
             Feature(symbol: "phone.and.waveform",
                     title: "和智能体打电话",
