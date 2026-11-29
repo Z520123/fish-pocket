@@ -54,10 +54,17 @@ struct PetRigView: View {
         let blink = blinkAmount(t)
         var faceDrawn = false
 
+        // 坐下时整套下半身换成素材里那张坐姿图（盘腿），站姿的裙子、腿、裙影都收起来。
+        let sitting = pose.sit > 0.5
         for part in rig.parts {
+            if sitting {
+                if !part.sitOnly, Self.lowerBody.contains(part.id) { continue }
+            } else if part.sitOnly {
+                continue
+            }
             // 眼睛和嘴盖在脸上面、刘海下面：z 超过 8.2 之前把它们画掉。
             if !faceDrawn, part.z > 8.2 {
-                drawFace(headLayer(g, pose), pose: pose, blink: blink)
+                drawFace(headLayer(g, pose), pose: pose, blink: blink, at: t)
                 faceDrawn = true
             }
             guard let image = rig.image(part.file) else { continue }
@@ -77,7 +84,7 @@ struct PetRigView: View {
                 layer.draw(Image(uiImage: image), in: part.box)
             }
         }
-        if !faceDrawn { drawFace(headLayer(g, pose), pose: pose, blink: blink) }
+        if !faceDrawn { drawFace(headLayer(g, pose), pose: pose, blink: blink, at: t) }
     }
 
     /// 把一根骨的作用叠到这一层上。整只的变换在 `draw` 里已经做过了，这里跳过 `body`。
@@ -154,9 +161,12 @@ struct PetRigView: View {
 
     // MARK: 五官
 
-    private func drawFace(_ g: GraphicsContext, pose: PetRigPose, blink: CGFloat) {
+    private func drawFace(_ g: GraphicsContext, pose: PetRigPose, blink: CGFloat, at t: TimeInterval) {
         let expression = mood.expression
         let look = CGSize(width: pose.eyeX, height: pose.eyeY)
+
+        // 脸红先铺在脸皮上，眼睛和嘴压在上面。
+        if pose.blush > 0.02 { blush(g, pose.blush) }
 
         // 眨眼或者睡着：用闭眼那张。
         if blink > 0.5 || expression == "sleep" {
@@ -184,10 +194,41 @@ struct PetRigView: View {
                     box.origin.x += look.width * 0.8
                     box.origin.y += look.height * 0.8
                 }
-                g.draw(Image(uiImage: image), in: box)
+                // 眼睛里的高光会闪：开心、被夸的时候亮一下，两只眼错开相位。
+                if layer == "hl", pose.glint > 0 {
+                    var sparkle = g
+                    let phase = eye == "eyeR" ? 1.7 : 0
+                    sparkle.opacity = 0.4 + 0.6 * abs(sin(t * 5.5 + phase))
+                    sparkle.draw(Image(uiImage: image), in: box)
+                } else {
+                    g.draw(Image(uiImage: image), in: box)
+                }
             }
         }
         sprite(g, "neutral_mouth")
+    }
+
+    /// 脸颊的红：两团椭圆的径向渐变，压在脸皮上。
+    ///
+    /// 位置照原项目那两张脸红图在母版里的坐标（左脸大一点、右脸因为侧身小而扁）。
+    private func blush(_ g: GraphicsContext, _ strength: CGFloat) {
+        for (mx, my, rx, ry) in [(618.0, 770.0, 40.0, 20.0), (852.0, 762.0, 22.0, 15.0)] {
+            let centre = CGPoint(x: rig.u(mx), y: rig.v(my))
+            let radius = rx * rig.unitS
+            let squash = ry / rx
+            var layer = g
+            // 绕脸的中心压扁，得到一个椭圆；渐变跟着一起压。
+            layer.translateBy(x: centre.x, y: centre.y)
+            layer.scaleBy(x: 1, y: squash)
+            layer.translateBy(x: -centre.x, y: -centre.y)
+            let colour = Color(red: 1, green: 0.47, blue: 0.55)
+            layer.fill(
+                Path(ellipseIn: CGRect(x: centre.x - radius, y: centre.y - radius,
+                                       width: radius * 2, height: radius * 2)),
+                with: .radialGradient(
+                    Gradient(colors: [colour.opacity(0.55 * strength), colour.opacity(0)]),
+                    center: centre, startRadius: 0, endRadius: radius))
+        }
     }
 
     private func sprite(_ g: GraphicsContext, _ name: String, offset: CGSize = .zero) {
@@ -198,6 +239,11 @@ struct PetRigView: View {
         box.origin.y += offset.height
         g.draw(Image(uiImage: image), in: box)
     }
+
+    /// 站着那套下半身：坐下时这些要收起来，换成素材里的坐姿图。
+    private static let lowerBody: Set<String> = [
+        "skirt", "skirt_shadow", "waist_bow_front", "leg_front", "leg_back",
+    ]
 
     /// 每四秒多眨一下，闭 0.14 秒。
     private func blinkAmount(_ t: TimeInterval) -> CGFloat {

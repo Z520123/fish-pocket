@@ -8,6 +8,9 @@ import SwiftUI
 struct PetStage: View {
     /// 现在该做什么：跟着智能体的状态换动作，不是一直待机。
     var mood: PetMood = .idle
+    /// 我此刻在干什么（「在干活」「正在琢磨」这类），显示在头顶的气泡里。
+    /// 原来是输入框里的一枚小胶囊，挪到这儿由她来说。
+    var doing: String? = nil
     /// 美术像素到点的倍率，三档大小。
     @AppStorage("dsh.pet.size") private var sizeRaw = 1
     /// 站在左边缘往右多远（0…1）。走过去、拖过以后记住这一处。
@@ -44,6 +47,12 @@ struct PetStage: View {
     @State private var mutterIn = Int.random(in: 700...1500)
     /// 现在朝哪边：1 往右、-1 往左。往左走要翻身，不然看着像倒着走。
     @State private var facing: CGFloat = 1
+    /// 手指正拎着她：手脚乱挥。
+    @State private var held = false
+    /// 闲久了坐下休息。
+    @State private var sitting = false
+    /// 坐着没动的拍数，够了就坐。
+    @State private var sitTicks = 0
 
     private let clock = Timer.publish(every: 0.05, on: .main, in: .common).autoconnect()
     private let bubbleTimer = Timer.publish(every: 2.4, on: .main, in: .common).autoconnect()
@@ -86,9 +95,12 @@ struct PetStage: View {
             let x = leftEdge + min(max(baseRatio + dragX / span, 0), 1) * span
 
             VStack(spacing: 2) {
-                if let bubble = bus.text ?? bubble {
+                if let bubble = bus.text ?? doing ?? bubble {
                     Text(bubble)
                         .font(.caption2)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: 190)
                         .padding(.horizontal, 9)
                         .padding(.vertical, 5)
                         .background(.regularMaterial, in: Capsule())
@@ -108,8 +120,12 @@ struct PetStage: View {
             // 拖：跟着手指走，松手把这一处记住（按比例存，换屏幕也不会跑到屏幕外）。
             .gesture(
                 DragGesture(minimumDistance: 8)
-                    .onChanged { value in dragX = value.translation.width }
+                    .onChanged { value in
+                        dragX = value.translation.width
+                        if !held { held = true }
+                    }
                     .onEnded { _ in
+                        held = false
                         let width = max(rightEdge - leftEdge, 1)
                         let base = liveRatio ?? CGFloat(storedRatio)
                         storedRatio = Double(min(max(base + dragX / width, 0), 1))
@@ -133,9 +149,18 @@ struct PetStage: View {
                 if quiet { step() } else { stopWalk() }
             } else if quiet {
                 idleTicks += 1
-                if idleTicks >= roamAfter { startWalk() }
+                if idleTicks >= roamAfter, !sitting { startWalk() }
             } else {
                 idleTicks = 0
+                sitting = false
+                sitTicks = 0
+            }
+            // 一直闲着（没走也没活）就坐下来歇着。
+            if quiet, roamGoal == nil, !sitting {
+                sitTicks += 1
+                if sitTicks > 700 { sitting = true }
+            } else if !quiet || roamGoal != nil {
+                sitTicks = 0
             }
             // 闲久了偶尔自己嘟囔一句。
             if quiet, bubble == nil, hitEdge == 0 {
@@ -202,6 +227,10 @@ struct PetStage: View {
 
     /// 分件模型那只现在该摆什么：反应 > 干完活的开心 > 撞边 > 走路 > 状态本身。
     private var rigMood: PetRigMood {
+        // 被夸、害羞这类情绪最优先：她一有反应就得马上看见。
+        if let feeling = bus.feeling { return feeling }
+        if held { return .drag }
+        if sitting, mood == .idle, bus.action == nil { return .sit }
         if let action = bus.action {
             switch action {
             case .idle: return .idle

@@ -16,6 +16,8 @@ final class PetRig {
         let multiply: Bool
         /// 挂在哪根骨上（`model.json` 的 `parent`）。
         let parent: String?
+        /// 坐姿专用的那一套下半身（id 带 `_sit`）：只在坐下时画，站着画会多出一截。
+        let sitOnly: Bool
     }
 
     /// 一根骨：绕 `pivot` 转，跟着 `parent` 一起动。
@@ -121,8 +123,8 @@ final class PetRig {
         for item in (root["parts"] as? [[String: Any]] ?? []) {
             guard let id = item["id"] as? String,
                   let b = item["box"] as? [Double], b.count >= 4 else { continue }
-            // 坐姿那套下半身（id 带 _sit）是另一个姿势用的，站着的时候不画，否则会多出一截。
-            guard !id.contains("_sit") else { continue }
+            // 坐姿那套下半身（id 带 _sit）只在坐下时画；站着画出来会多一截，像四条腿。
+            let sitOnly = id.contains("_sit")
             let tex = item["tex"] as? String ?? id
             // `src` 是相对包目录的路径（如 tex/skirt_shadow.png）；贴图统一在 rig/ 下。
             let file = (item["src"] as? String).map { "rig/" + $0 } ?? "rig/tex/\(tex).png"
@@ -133,7 +135,8 @@ final class PetRig {
                 box: CGRect(x: b[0], y: b[1], width: b[2], height: b[3]),
                 multiply: (item["blend"] as? String) == "multiply",
                 parent: parentOf[id] ?? (id.contains("hair_front") || id == "sidelocks" || id == "bangs"
-                                        ? "bangsSway" : nil)
+                                        ? "bangsSway" : nil),
+                sitOnly: sitOnly
             ))
         }
         guard !parts.isEmpty else { return nil }
@@ -233,19 +236,44 @@ struct PetRigPose {
     /// 眼珠往哪看（画布单位，负数往左／往上）。
     var eyeX: CGFloat = 0
     var eyeY: CGFloat = 0
+    /// 脸红多重（0～1）。
+    var blush: CGFloat = 0
+    /// 眼睛高光闪多亮（0～1）。
+    var glint: CGFloat = 0
+    /// 坐下多少（0 站着，1 坐好）。
+    var sit: CGFloat = 0
 }
 
 /// 分件模型现在该摆什么样子。和 `Pet3DPose` 同一套状态，只是换个渲染器。
 enum PetRigMood: Equatable {
     case idle, thinking, working, happy, sleeping, alert
     case walk, bumpLeft, bumpRight, pat
+    /// 被拎起来（拖着走）：手脚乱挥。
+    case drag
+    /// 闲久了坐下休息。
+    case sit
+    /// 被夸：脸红、爱心眼、高光闪。
+    case love
+    /// 害羞：脸红、斜眼躲开。
+    case shy
+    /// 得意：抬头挺胸。
+    case proud
+    /// 难过：低头垂肩。
+    case sad
+    /// 生气：抱臂皱眉。
+    case angry
+    /// 晕：眼睛转圈。
+    case dizzy
 
     /// 用哪套表情：nil 表示普通睁眼。
     var expression: String? {
         switch self {
-        case .happy, .pat: return "happy"
+        case .happy, .pat, .proud: return "happy"
         case .sleeping: return "sleep"
-        case .alert, .bumpLeft, .bumpRight: return "surprised"
+        case .alert, .bumpLeft, .bumpRight, .drag: return "surprised"
+        case .love: return "love"
+        case .shy: return "drag"
+        case .dizzy: return "dizzy"
         default: return nil
         }
     }
@@ -286,13 +314,14 @@ enum PetRigMood: Equatable {
             p.hairSway = slow * 1.5
 
         case .working:
-            // 手在键盘上敲，肩跟着一起动，头低着看屏幕。
-            let beat = wave(t, 9, 1)
-            p.armNear = 4 + beat * 13
-            p.armFar = -2 - wave(t, 9, 11, 0.5)
-            p.bodyDY = -abs(beat) * 1.6
-            p.waistRot = 3.5
-            p.neckRot = 5 + beat * 0.8
+            // 手抬到身前敲键盘：一下一下地落，身子跟着节奏颠，头低着看屏幕。
+            // 原来只摆十三度，在手机上的桌宠身上看着像是在发呆，所以抬得高、幅度也大。
+            let tip = abs(wave(t, 9, 1))
+            p.armNear = 24 + tip * 15
+            p.armFar = -18 - abs(wave(t, 9, 1, 0.6)) * 13
+            p.bodyDY = -tip * 2.6
+            p.waistRot = 4
+            p.neckRot = 6 + wave(t, 9, 1.2)
             p.neckDY = 0.6
             p.tail = wave(t, 6, 5.5)
             p.ahoge = wave(t, 3.2, 7)
@@ -390,6 +419,129 @@ enum PetRigMood: Equatable {
             p.finNear = 8
             p.finFar = -6
             p.hairSway = 1.5
+
+        case .drag:
+            // 被拎起来：手脚乱挥，身子悬着晃，尾巴和呆毛被甩得厉害。
+            let flail = wave(t, 13, 1)
+            p.bodyDY = -4 + wave(t, 13, 1.5)
+            p.bodyRot = wave(t, 6.5, 4)
+            p.armNear = 62 + flail * 18
+            p.armFar = -42 - flail * 14
+            p.legFront = flail * 10
+            p.legBack = -flail * 10
+            p.legFrontLift = -wave(t, 13, 3, 1)
+            p.legBackLift = -wave(t, 13, 3)
+            p.neckRot = wave(t, 6.5, 5)
+            p.tail = wave(t, 9, 10)
+            p.ahoge = wave(t, 11, 12)
+            p.finNear = wave(t, 8, 5)
+            p.finFar = -wave(t, 8, 5)
+            p.hairSway = wave(t, 6, 4)
+            p.bangsSway = wave(t, 8, 2)
+
+        case .sit:
+            // 坐在地上：整套下半身换成坐姿那张，胸口轻轻起伏，脚（其实是裙摆）不动。
+            let breath = wave(t, 0.6, 1)
+            p.sit = 1
+            p.bodyDY = 10
+            p.bodySY = 1 - breath * 0.004
+            p.waistRot = wave(t, 0.4, 1.2)
+            p.neckRot = 2 + wave(t, 0.5, 1.5)
+            p.armNear = 12 + wave(t, 0.5, 3)
+            p.armFar = -10 - wave(t, 0.5, 3, 1)
+            p.tail = wave(t, 1.1, 4)
+            p.ahoge = wave(t, 1.6, 5)
+            p.finNear = wave(t, 1, 1.5)
+            p.finFar = -wave(t, 1, 1.2)
+            p.hairSway = wave(t, 0.5, 1)
+
+        case .love:
+            // 被夸：脸红、爱心眼、眼睛里的小星点一闪一闪，整只往上飘一点。
+            let bounce = abs(wave(t, 2.6, 1))
+            p.blush = 1
+            p.glint = 1
+            p.bodyDY = -bounce * 3.5
+            p.bodyRot = wave(t, 2.6, 1.5)
+            p.armNear = 26 + wave(t, 6, 6)
+            p.armFar = -20 - wave(t, 6, 5)
+            p.neckRot = -6 + wave(t, 5.2, 2)
+            p.tail = wave(t, 9, 9)
+            p.ahoge = -6 + wave(t, 7, 8)
+            p.finNear = 10 + wave(t, 6, 3)
+            p.finFar = -8 - wave(t, 6, 3)
+            p.hairSway = wave(t, 2.6, 2)
+            p.eyeY = -1
+
+        case .shy:
+            // 害羞：脸红、头低下往旁边躲，手在身前绞着。
+            p.blush = 0.8
+            p.neckRot = -11 + wave(t, 0.8, 1.5)
+            p.neckDY = 1.5
+            p.eyeX = 2.6
+            p.eyeY = -1.2
+            p.armNear = 16 + wave(t, 1.1, 3)
+            p.armFar = -14 - wave(t, 1.1, 3, 1)
+            p.tail = wave(t, 3, 4)
+            p.ahoge = wave(t, 2, 4) + 6
+            p.finNear = -2
+            p.finFar = 1.5
+            p.hairSway = wave(t, 0.8, 1.2)
+
+        case .proud:
+            // 得意：抬头挺胸，手叉腰，尾巴翘。
+            p.neckRot = -7 + wave(t, 0.9, 1)
+            p.waistRot = -2
+            p.bodyDY = -1
+            p.armNear = 20 + wave(t, 1.2, 2)
+            p.armFar = -16 - wave(t, 1.2, 2)
+            p.tail = wave(t, 3.2, 6) + 4
+            p.ahoge = -8 + wave(t, 3, 4)
+            p.finNear = 8
+            p.finFar = -6
+            p.hairSway = wave(t, 1, 1)
+
+        case .sad:
+            // 难过：头低下，肩塌着，尾巴和鳍都垂。
+            p.neckRot = 10 + wave(t, 0.4, 0.8)
+            p.neckDY = 2
+            p.bodyDY = 1.5
+            p.waistRot = 3
+            p.armNear = 2
+            p.armFar = -1
+            p.tail = -3 + wave(t, 0.5, 1)
+            p.ahoge = 16 + wave(t, 0.5, 2)
+            p.finNear = -9
+            p.finFar = 8
+            p.hairSway = wave(t, 0.4, 0.8)
+            p.bodySY = 1 - wave(t, 0.5, 0.004)
+
+        case .angry:
+            // 生气：下巴收着，手攥在身侧发抖，尾巴快速抽打。
+            let fume = wave(t, 22, 1)
+            p.neckRot = -4 + fume * 0.8
+            p.bodyRot = fume * 0.9
+            p.armNear = 18 + fume * 4
+            p.armFar = -16 - fume * 4
+            p.tail = wave(t, 13, 9)
+            p.ahoge = wave(t, 16, 6) - 6
+            p.finNear = 11
+            p.finFar = -9
+            p.hairSway = fume * 1.2
+            p.bangsSway = fume * 0.8
+
+        case .dizzy:
+            // 晕：头左右打晃，整只慢慢歪。
+            p.neckRot = wave(t, 3, 7)
+            p.bodyRot = wave(t, 1.5, 5)
+            p.bodyDY = wave(t, 3, 1)
+            p.armNear = 6 + wave(t, 2, 4)
+            p.armFar = -5 - wave(t, 2, 4, 1)
+            p.tail = wave(t, 1.6, 5)
+            p.ahoge = wave(t, 2.4, 8)
+            p.finNear = -4
+            p.finFar = 3
+            p.eyeX = wave(t, 1.2, 1.5)
+            p.eyeY = wave(t, 1.7, 1)
         }
         return p
     }

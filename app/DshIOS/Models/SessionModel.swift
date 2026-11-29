@@ -437,6 +437,10 @@ final class SessionModel {
     /// Send a message; while a turn runs it is queued (or steers it when `steer`).
     /// Failures land in `error`; the composer sends through `prompt` instead.
     func send(text: String, images: [(mediaType: String, data: String, name: String)] = [], steer: Bool = false) async {
+        // 夸她一句，桌宠就脸红给你看。只在她露脸的会话里才看得见，所以不用管是哪只 Bot。
+        if PetPraise.heard(text) {
+            Task { @MainActor in PetBus.shared.feel(.love, seconds: 4.5) }
+        }
         var content: [JSON] = images.map { ["type": "image", "mediaType": .string($0.mediaType), "data": .string($0.data), "name": .string($0.name)] }
         if !text.isEmpty { content.append(["type": "text", "text": .string(text)]) }
         guard !content.isEmpty else { return }

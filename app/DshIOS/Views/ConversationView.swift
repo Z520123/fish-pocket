@@ -340,7 +340,9 @@ struct ConversationView: View {
                 ZStack(alignment: .bottomTrailing) {
                     // 桌宠：站在输入框上方的右下角（dsh-Go 版式）。
                     if !blank, petVisible {
-                        PetStage(mood: petMood(model))
+                        // 在干什么由她说出口，输入框里那枚胶囊就不再重复一遍。
+                        PetStage(mood: petMood(model),
+                                 doing: workingBot.flatMap { app.botTeam.doingText($0.id) })
                             .padding(.trailing, 10)
                     }
                     if !atBottom && !blank {
@@ -410,7 +412,9 @@ struct ConversationView: View {
                     // 设计稿：输入框和下面三个 chips 装在同一个圆角大框里；
                     // 干活进度也在这个框里，居中显示，一输入就收起。
                     VStack(alignment: .leading, spacing: 0) {
-                    if !keyboardUp, let workingBot, let doing = app.botTeam.doingText(workingBot.id) {
+                    // 桌宠站在那儿的时候由她头顶的气泡说；她把身形藏起来了才回到这儿，
+                    // 免得关掉桌宠就完全看不到 Bot 在干什么。
+                    if !keyboardUp, !petVisible, let workingBot, let doing = app.botTeam.doingText(workingBot.id) {
                         BotWorkingPill(name: workingBot.name, doing: doing)
                             .frame(maxWidth: .infinity, alignment: .center)
                             .padding(.top, 9)
