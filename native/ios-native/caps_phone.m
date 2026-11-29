@@ -133,6 +133,99 @@ static void PhoneType(NSDictionary *args, DshNativeReply reply) {
   reply(PhoneOutcome(outcome), nil);
 }
 
+
+/// 原始的界面树一万个节点、六万多字符，整棵进会话会把上下文和内存一起撑爆。
+/// 这里按 Poki 的 look 那套压成一行一个：编号、文字、类型、屏幕坐标。
+/// 只留看得见、能读或能点的元素，滚动到屏幕外的不带文字容器全部丢掉。
+static NSString *DshPhoneAttrText(NSString *attrs, NSString *key) {
+  NSString *needle = [@" " stringByAppendingString:key];
+  needle = [needle stringByAppendingString:@"=\""];
+  NSRange hit = [attrs rangeOfString:needle];
+  if (hit.location == NSNotFound) return nil;
+  NSUInteger from = NSMaxRange(hit);
+  if (from >= attrs.length) return nil;
+  NSRange tail = [attrs rangeOfString:@"\"" options:0 range:NSMakeRange(from, attrs.length - from)];
+  if (tail.location == NSNotFound) return nil;
+  return [attrs substringWithRange:NSMakeRange(from, tail.location - from)];
+}
+
+static NSString *DshPhoneUnescapeText(NSString *text) {
+  if (text.length == 0) return text;
+  static NSArray<NSArray<NSString *> *> *pairs;
+  static dispatch_once_t once;
+  dispatch_once(&once, ^{
+    pairs = @[@[@"&quot;", @"\""], @[@"&apos;", @"'"], @[@"&lt;", @"<"], @[@"&gt;", @">"], @[@"&amp;", @"&"]];
+  });
+  NSMutableString *out = [text mutableCopy];
+  for (NSArray<NSString *> *pair in pairs) {
+    [out replaceOccurrencesOfString:pair[0] withString:pair[1] options:0 range:NSMakeRange(0, out.length)];
+  }
+  return out;
+}
+
+/// 一行里不留换行和多余空白，太长的截断。
+static NSString *DshPhoneOneLine(NSString *text, NSUInteger limit) {
+  if (text.length == 0) return @"";
+  NSArray<NSString *> *parts = [text componentsSeparatedByCharactersInSet:
+                                [NSCharacterSet whitespaceAndNewlineCharacterSet]];
+  NSMutableArray<NSString *> *kept = [NSMutableArray array];
+  for (NSString *part in parts) {
+    if (part.length > 0) [kept addObject:part];
+  }
+  NSString *flat = [kept componentsJoinedByString:@" "];
+  if (flat.length > limit) flat = [[flat substringToIndex:limit] stringByAppendingString:@"…"];
+  return flat;
+}
+
+static NSString *DshPhoneCondenseSource(NSString *xml) {
+  if (xml.length == 0) return @"";
+  static NSRegularExpression *elementRegex;
+  static NSSet<NSString *> *alwaysListed;
+  static dispatch_once_t once;
+  dispatch_once(&once, ^{
+    elementRegex = [NSRegularExpression regularExpressionWithPattern:@"<(XCUIElementType[A-Za-z]+)([^>]*)>"
+                                                            options:0 error:nil];
+    alwaysListed = [NSSet setWithArray:@[@"Button", @"TextField", @"SecureTextField", @"SearchField", @"Cell",
+                                         @"Link", @"Switch", @"Slider", @"SegmentedControl", @"Tab", @"Icon",
+                                         @"Stepper", @"Picker", @"PickerWheel", @"DatePicker", @"TextView"]];
+  });
+
+  const NSUInteger limit = 160;
+  NSMutableArray<NSString *> *lines = [NSMutableArray array];
+  NSArray<NSTextCheckingResult *> *hits = [elementRegex matchesInString:xml options:0
+                                                                 range:NSMakeRange(0, xml.length)];
+  for (NSTextCheckingResult *hit in hits) {
+    if (lines.count >= limit) break;
+    NSString *kind = [xml substringWithRange:[hit rangeAtIndex:1]];
+    NSString *attrs = [xml substringWithRange:[hit rangeAtIndex:2]];
+    NSString *type = [kind stringByReplacingOccurrencesOfString:@"XCUIElementType" withString:@""];
+
+    double x = [DshPhoneAttrText(attrs, @"x") doubleValue];
+    double y = [DshPhoneAttrText(attrs, @"y") doubleValue];
+    double w = [DshPhoneAttrText(attrs, @"width") doubleValue];
+    double h = [DshPhoneAttrText(attrs, @"height") doubleValue];
+    if (w <= 0 || h <= 0) continue;
+    // 屏幕外的一律不要：滚动出去的内容坐标会是负数，或者远大于屏幕。
+    if (x < 0 || y < 0 || x > 4000 || y > 4000) continue;
+
+    NSString *label = DshPhoneUnescapeText(DshPhoneAttrText(attrs, @"label"));
+    NSString *name = DshPhoneUnescapeText(DshPhoneAttrText(attrs, @"name"));
+    NSString *text = DshPhoneOneLine(label.length > 0 ? label : name, 60);
+
+    BOOL listed = [alwaysListed containsObject:type];
+    if (text.length == 0 && !listed) continue;
+
+    [lines addObject:[NSString stringWithFormat:@"%lu. %@  %@  (%ld,%ld) %ldx%ld",
+                      (unsigned long)(lines.count + 1),
+                      text.length > 0 ? text : type,
+                      type,
+                      (long)(x + 0.5), (long)(y + 0.5),
+                      (long)(w + 0.5), (long)(h + 0.5)]];
+  }
+
+  return [lines componentsJoinedByString:@"\n"];
+}
+
 static void PhoneScreen(DshNativeReply reply) {
   NSDictionary *refusal = nil;
   if (PhoneReady(&refusal) == nil) { reply(refusal, nil); return; }
@@ -145,7 +238,9 @@ static void PhoneScreen(DshNativeReply reply) {
     return;
   }
   NSMutableDictionary *out = [NSMutableDictionary dictionary];
-  out[@"source"] = xml;
+  NSString *condensed = DshPhoneCondenseSource(xml);
+  out[@"source"] = condensed.length > 0 ? condensed : @"(no labelled element on screen, use phone_screenshot)";
+  out[@"raw_chars"] = @(xml.length);
   out[@"front"] = [[PKInProcess shared] frontApp] ?: @{};
   if (focused != nil) out[@"focused"] = focused;
   reply(out, nil);
