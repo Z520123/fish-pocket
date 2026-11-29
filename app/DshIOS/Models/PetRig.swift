@@ -87,6 +87,8 @@ final class PetRig {
         for item in (root["parts"] as? [[String: Any]] ?? []) {
             guard let id = item["id"] as? String,
                   let b = item["box"] as? [Double], b.count >= 4 else { continue }
+            // 坐姿那套下半身（id 带 _sit）是另一个姿势用的，站着的时候不画，否则会多出一截。
+            guard !id.contains("_sit") else { continue }
             let tex = item["tex"] as? String ?? id
             // `src` 是相对包目录的路径（如 tex/skirt_shadow.png）；贴图统一在 rig/ 下。
             let file = (item["src"] as? String).map { "rig/" + $0 } ?? "rig/tex/\(tex).png"
