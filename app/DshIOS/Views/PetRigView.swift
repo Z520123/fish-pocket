@@ -29,7 +29,7 @@ struct PetRigView: View {
         let wave = CGFloat(sin(t * Double(mood.breatheRate) * 2 * .pi))
         g.translateBy(x: 0, y: 256)
         g.scaleBy(x: 1, y: 1 + wave * mood.breathe * 0.004)
-        g.translateBy(x: 0, y: 256)
+        g.translateBy(x: 0, y: -256)
 
         let blink = blinkAmount(t)
         var faceDrawn = false
