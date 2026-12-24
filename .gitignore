@@ -2,7 +2,8 @@
 # Generated / downloaded
 app/build/
 app/DshIOS.xcodeproj/
-vendor/
+vendor/*
+!vendor/skydive-ios/
 engine/node_modules/
 engine/.dsh-home-host/
 # Xcode
