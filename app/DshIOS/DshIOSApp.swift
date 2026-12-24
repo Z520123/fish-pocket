@@ -29,6 +29,11 @@ struct DshIOSApp: App {
         MiniAppBackground.shared.resume()
         // Usage statistics: the launch, and what an earlier run left unsent.
         Telemetry.shared.launched()
+        // 手机控制：本地控制接口和配对/连接引擎随 App 启动。
+        Task { @MainActor in
+            PhoneControlServer.shared.start()
+            await PhoneControlEngine.shared.prepare()
+        }
     }
 
     var body: some Scene {

@@ -1,6 +1,6 @@
 ---
 name: ios-environment
-description: This session runs inside an iOS app, not on a desktop, and many commands do not exist. Load this skill before relying on a shell command you are unsure of, whenever one fails or behaves unexpectedly, before writing or changing a DSH plugin, because the app's native interface does not run a plugin's browser code, so plugins here get no UI, and before operating another app on this phone or answering whether you can use iCTRL.
+description: This session runs inside an iOS app, not on a desktop, and many commands do not exist. Load this skill before relying on a shell command you are unsure of, whenever one fails or behaves unexpectedly, before writing or changing a DSH plugin, because the app's native interface does not run a plugin's browser code, so plugins here get no UI, and before operating another app on this phone or answering whether you can use phone control.
 ---
 
 # Working on iOS
@@ -19,7 +19,7 @@ This page holds what any work in the shell needs. Each kind of work below has a 
 | run `ffmpeg` or `ffprobe` | `references/media.md` |
 | read or write a PDF, Word, Excel or PowerPoint file | `references/documents.md` |
 | write, change or diagnose a DSH plugin | `references/plugins.md` |
-| operate another app, or answer whether iCTRL is available | `references/phone-control.md` |
+| operate another app, or answer whether phone control is available | `references/phone-control.md` |
 | bring back a setting or a session the app set aside | `references/recovery.md` |
 
 ## Commands that exist
@@ -159,14 +159,13 @@ The phone's own services (calendar, Reminders, photos, location, Apple Health, H
 
 ## Other apps
 
-**iCTRL** is a separate app the user can install to tap, type and read other apps' screens. A Bot's `list_capabilities` lists the team's shared items. To find out whether iCTRL is available on this phone, read `references/phone-control.md` and check the local service's `/whoami` before answering. The same guide covers connecting, pairing when required, and how this app records your actions.
+**手机控制**（操控手机）是 Fish Pocket 自带的手机控制服务：用户完成配对并连接后，它在这台手机上开一个只监听 `127.0.0.1:8200` 的接口，可以截图，并注入点按、滑动、打字和回主屏。要判断它是否可用，读 `references/phone-control.md`，先查本地服务的 `/whoami` 再回答。同一份指南写了怎么用、配对/连接状态怎么处理，以及截图怎么看。
 
 Rules that hold even before you read it:
 
 - Use it last: `device` commands, `device open_url` and the workbench browser come first, because they are faster and do not take over the screen.
-- Whenever you stop to talk to the user (done, a question, a go-ahead, something only they can do, an error), first return to this app (`${FISH_POCKET_URL_SCHEME:-fishpocket}://`, through the service's own `open_url`), then write. They are looking at the other app and cannot see this conversation.
+- Whenever you stop to talk to the user (done, a question, a go-ahead, something only they can do, an error), first return to this app (`${FISH_POCKET_URL_SCHEME:-fishpocket}://`, through the service's own `/open_app`), then write. They are looking at the other app and cannot see this conversation.
 - Payments, deletions, sending messages and account changes need the user's go-ahead first. Passwords, codes and captchas are theirs.
-- Never switch on its remote access or nearby discovery.
 
 ## Web browser
 
@@ -178,4 +177,4 @@ Load `browser-cli` for interactive pages and screenshots in the conversation's w
 
 Tell the user plainly rather than attempting these: compiling native code, running containers or virtual machines, starting system services, background daemons that outlive the app, controlling other apps, or anything needing root. Work that needs them belongs on another machine.
 
-The device capabilities above are the exception to "controlling other apps": they are system frameworks the app is allowed to use, not other apps being driven. The other exception is iCTRL, when the user has set it up (see Other apps above).
+The device capabilities above are the exception to "controlling other apps": they are system frameworks the app is allowed to use, not other apps being driven. The other exception is 手机控制, when the user has paired and connected it (see Other apps above).

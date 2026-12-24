@@ -95,6 +95,28 @@ jobs:
       - name: Assemble engine
         run: scripts/build-engine.sh
 
+      - name: Cache DeviceHub phone-control runtime
+        id: devicehub
+        uses: actions/cache@v5
+        with:
+          path: vendor/skydive-ios/.build
+          key: devicehub-${{ hashFiles('vendor/skydive-ios/dependencies.json', 'vendor/skydive-ios/Patches/**', 'vendor/skydive-ios/Scripts/build-glide-pairing.sh') }}
+
+      - name: Prepare DeviceHub phone-control runtime
+        if: steps.devicehub.outputs.cache-hit != 'true'
+        run: |
+          if ! command -v rustup >/dev/null 2>&1; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs -o /tmp/rustup-init.sh
+            sh /tmp/rustup-init.sh -y --profile minimal --no-modify-path
+          fi
+          export PATH="$HOME/.cargo/bin:$PATH"
+          command -v rg >/dev/null || brew install ripgrep
+          cd vendor/skydive-ios
+          python3 Scripts/bootstrap.py
+          rustup toolchain install 1.95.0 --profile minimal
+          rustup target add --toolchain 1.95.0 aarch64-apple-ios aarch64-apple-ios-sim
+          bash Scripts/build-glide-pairing.sh
+
       - name: Generate project
         run: |
           command -v xcodegen >/dev/null || brew install xcodegen

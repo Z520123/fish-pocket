@@ -1,82 +1,132 @@
 import SwiftUI
 
-/// 「操控手机」（侧边栏的独立入口）：用户自己装的 iCTRL 在不在跑，以及从这里启动、停止它。
+/// 手机控制：用 skydive-ios 的手机控制组件（cell-use / DeviceHub）直接操作这台 iPhone，
+/// 不再依赖第三方 iCTRL App。
 ///
-/// iCTRL 是第三方开源 App，靠 XCUITest 在本机提供一个只听 127.0.0.1:8200 的自动化服务，
-/// 智能体通过它点按、输入、读别的 App 的屏幕（用法写在内置 skill 的
-/// `references/phone-control.md`）。这里只做桥：查它的公开状态接口、打开它自己的
-/// `ictrl://start` / `ictrl://stop` 链接。装它、签名、挂开发者镜像都在 iCTRL 和
-/// SideStore 里，本 App 不碰；详细步骤放在官网教程里，页面里只给入口。
+/// 配对走系统的开发者模式：点「开始配对」后，在 设置 → 隐私与安全性 → 开发者模式 里
+/// 选择「Fish Pocket」并输入页面上的 6 位配对码。连接前先打开 LocalDevVPN（Device IP
+/// 10.7.0.1），它把本机开发者服务的流量路由回这台手机。智能体通过 127.0.0.1:8200 的
+/// 本地接口读屏和注入输入（用法写在 skill 的 `references/phone-control.md`）。
 struct PhoneControlView: View {
-    @State private var service = PhoneControlService()
-    @AppStorage(PhoneRecorder.enabledKey) private var recording = true
+    @State private var engine = PhoneControlEngine.shared
     @Environment(\.scenePhase) private var scenePhase
 
-    var body: some View { statsBody.statsPage("phone-control") }
+    private static let tintMap: [PhoneControlEngine.Phase: Color] = [
+        .ready: .green, .failed: .red, .pairing: .orange, .pairPending: .orange,
+    ]
+
+    private var tint: Color {
+        if case .failed = engine.phase { return .red }
+        return Self.tintMap[engine.phase] ?? .gray
+    }
+
+    var body: some View {
+        statsBody
+    }
 
     @ViewBuilder private var statsBody: some View {
         List {
             Section {
                 LabeledContent {
                     HStack(spacing: 6) {
-                        Circle().fill(service.state.tint).frame(width: 8, height: 8)
-                        Text(service.state.title)
+                        Circle().fill(tint).frame(width: 8, height: 8)
+                        Text(engine.phase.title)
                     }
                     .foregroundStyle(.secondary)
                 } label: {
-                    Label("iCTRL 服务", systemImage: "hand.tap")
+                    Label("手机控制", systemImage: "hand.tap")
                 }
-                switch service.state {
-                case .running:
-                    Button("停止服务", role: .destructive) { service.stop() }
-                case .stopped:
-                    Button("启动服务") { service.start() }
-                case .notInstalled, .checking:
-                    EmptyView()
-                }
-            } footer: {
-                switch service.state {
-                case .running:
-                    Text("智能体现在可以替你点按、输入、读取其他 App 的屏幕。它操作时屏幕会被占用，顶部会显示 iOS 的「Automation Running」提示；同时按住两个音量键也能停止。点「停止服务」后 iCTRL 会发一条通知，长按它并点「停止」才会真的停下。")
-                case .stopped:
-                    Text("启动后智能体才能操作其他 App。如果点了没反应、或 iCTRL 打不开，多半是签名过期了：免费 Apple ID 签的 App 每 7 天要在 SideStore 里刷新一次。")
-                case .notInstalled:
-                    Text("这个功能要先在手机上装好 iCTRL（第三方开源 App，需要开发者模式），本 App 不会替你安装。")
-                case .checking:
-                    EmptyView()
-                }
-            }
-            .groupedRow()
 
-            Section {
-                Toggle(isOn: $recording) {
-                    Label("录下操作过程", systemImage: "record.circle")
-                }
-            } footer: {
-                Text("智能体操作其他 App 时，把屏幕录下来，放在对话里那一轮的下面，可以倍速回看，也可以分享。录像只存在这台手机上，没有声音。")
-            }
-            .groupedRow()
-
-            Section {
-                Link(destination: AppLinks.phoneControlGuide) {
-                    LabeledContent {
-                        Image(systemName: "arrow.up.right").font(.caption).foregroundStyle(.tertiary)
-                    } label: {
-                        Label("设置教程", systemImage: "book")
+                if case .pairing(let code) = engine.phase {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("配对码").font(.footnote).foregroundStyle(.secondary)
+                        Text(code)
+                            .font(.system(size: 34, weight: .semibold, design: .rounded))
+                            .monospacedDigit()
+                            .textSelection(.enabled)
+                        Text("打开 设置 → 隐私与安全性 → 开发者模式，选择「Fish Pocket」，输入这个配对码。")
+                            .font(.footnote).foregroundStyle(.secondary)
                     }
+                    .padding(.vertical, 4)
                 }
-            } header: {
-                Text("怎么装")
+
+                switch engine.phase {
+                case .ready:
+                    Button("断开", role: .destructive) {
+                        Task { await engine.disconnect() }
+                    }
+                case .connecting:
+                    Button("取消连接", role: .destructive) {
+                        Task { await engine.disconnect() }
+                    }
+                case .pairPending:
+                    Button("取消配对", role: .destructive) { engine.stopPairing() }
+                case .pairing:
+                    Button("取消配对", role: .destructive) { engine.stopPairing() }
+                case .paired:
+                    Button("连接") { engine.connect() }
+                    Button("开始配对") { engine.startPairing() }
+                case .idle, .failed:
+                    Button("开始配对") { engine.startPairing() }
+                    if !engine.devices.isEmpty {
+                        Button("连接") { engine.connect() }
+                    }
+                case .preparing:
+                    EmptyView()
+                }
             } footer: {
-                Text("需要 iOS 17.4 或更高版本，第一次设置要用一次电脑。教程里有常见问题。")
+                Text(engine.message.isEmpty ? "配对一次后，以后直接点「连接」即可。" : engine.message)
+            }
+            .groupedRow()
+
+            if !engine.devices.isEmpty {
+                Section {
+                    ForEach(engine.devices, id: \.id) { device in
+                        Button {
+                            engine.connect(device)
+                        } label: {
+                            LabeledContent {
+                                Text(device.reachability == .reachable ? "在线" : "不在本机")
+                                    .font(.footnote)
+                                    .foregroundStyle(device.reachability == .reachable ? .green : .secondary)
+                            } label: {
+                                Label(device.name, systemImage: "iphone")
+                            }
+                        }
+                        .disabled(engine.phase == .connecting || engine.phase == .ready)
+                    }
+                } header: {
+                    Text("已配对的设备")
+                } footer: {
+                    Text("配对信息保存在本机钥匙串里。")
+                }
+                .groupedRow()
+            }
+
+            Section {
+                LabeledContent("本地接口", value: engine.isReady ? "127.0.0.1:8200" : "未就绪")
+                LabeledContent("画面", value: engine.frameSize == .zero ? "—" : "\(Int(engine.frameSize.width)) × \(Int(engine.frameSize.height))")
+                LabeledContent("输入通道", value: engine.inputReady ? "就绪" : "未就绪")
+                LabeledContent("已收画面", value: "\(engine.frameCount) 帧")
+            } header: {
+                Text("状态")
+            } footer: {
+                Text("智能体通过这个只在本机监听的接口读屏、点按、滑动和输入；令牌保存在 ~/.phonecontrol/token。")
             }
             .groupedRow()
 
             Section {
                 VStack(alignment: .leading, spacing: 8) {
-                    Label("先用本机能力", systemImage: "iphone")
+                    Label("先打开 LocalDevVPN", systemImage: "vpn")
                         .font(.subheadline.weight(.semibold))
-                    Text("日历、提醒、通讯录、照片这类事，智能体会直接用本机能力去做，又快又准。只有必须点开别的 App 才能完成时，它才会用 iCTRL。")
+                    Text("连接前先打开 LocalDevVPN；它的 Device IP 是 10.7.0.1。没有它，配对和连接都到不了本机的开发者服务。")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+                .padding(.vertical, 4)
+                VStack(alignment: .leading, spacing: 8) {
+                    Label("第一次先配对", systemImage: "key")
+                        .font(.subheadline.weight(.semibold))
+                    Text("点「开始配对」后，在 设置 → 隐私与安全性 → 开发者模式 里选择「Fish Pocket」，输入页面显示的 6 位配对码。开发者模式需要先在 设置 → 隐私与安全性 里打开。")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
                 .padding(.vertical, 4)
@@ -84,13 +134,6 @@ struct PhoneControlView: View {
                     Label("截图会发给模型服务商", systemImage: "eye")
                         .font(.subheadline.weight(.semibold))
                     Text("智能体看到的其他 App 画面，会随对话发给你选的模型服务商。付款、删除、替你发消息前，它会先问你；密码和验证码由你自己输入。")
-                        .font(.footnote).foregroundStyle(.secondary)
-                }
-                .padding(.vertical, 4)
-                VStack(alignment: .leading, spacing: 8) {
-                    Label("保持「仅本机」", systemImage: "lock")
-                        .font(.subheadline.weight(.semibold))
-                    Text("iCTRL 自带远程访问和近场发现，打开后同一网络里的设备也能请求控制这台手机。用本 App 时不需要它们，建议一直关着。")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
                 .padding(.vertical, 4)
@@ -102,14 +145,17 @@ struct PhoneControlView: View {
         .listStyle(.insetGrouped)
         .navigationTitle("操控手机")
         .navigationBarTitleDisplayMode(.inline)
-        .task { await service.refresh() }
-        // 从 iCTRL 回来（启动、停止都会跳过去）时重新查一次。
+        .task {
+            PhoneControlServer.shared.start()
+            await engine.prepare()
+        }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active { Task { await service.refresh() } }
+            if phase == .active { Task { await engine.prepare() } }
         }
     }
 }
 
+/// 侧栏和「探索」里的状态行用：把引擎状态映射成原来的四个状态。
 @MainActor @Observable
 final class PhoneControlService {
     enum State: Equatable {
@@ -135,47 +181,8 @@ final class PhoneControlService {
 
     private(set) var state: State = .checking
 
-    /// iCTRL's unauthenticated status endpoint; it answers only on this phone.
-    private static let whoami = URL(string: "http://127.0.0.1:8200/whoami")!
-    private static let probe = URL(string: "ictrl://")!
-
     func refresh() async {
-        guard UIApplication.shared.canOpenURL(Self.probe) else {
-            state = .notInstalled
-            return
-        }
-        state = await Self.isRunning() ? .running : .stopped
-    }
-
-    /// Opens the runner the same way iCTRL's own 启动服务 does; it hands control back through the callback.
-    func start() {
-        Telemetry.record("phone-control.start")
-        open("ictrl://start?callback=\(DshLink.scheme)://")
-        Task {
-            // The runner needs a few seconds; we are usually back by then.
-            for _ in 0..<10 {
-                try? await Task.sleep(for: .seconds(1))
-                if await Self.isRunning() { state = .running; return }
-            }
-        }
-    }
-
-    /// Any app may ask; iCTRL then asks the user to confirm with a notification.
-    func stop() {
-        Telemetry.record("phone-control.stop")
-        open("ictrl://stop?callback=\(DshLink.scheme)://")
-    }
-
-    private func open(_ link: String) {
-        guard let url = URL(string: link) else { return }
-        UIApplication.shared.open(url)
-    }
-
-    private static func isRunning() async -> Bool {
-        var request = URLRequest(url: whoami, timeoutInterval: 1.5)
-        request.cachePolicy = .reloadIgnoringLocalCacheData
-        guard let (_, response) = try? await URLSession.shared.data(for: request),
-              let http = response as? HTTPURLResponse else { return false }
-        return http.statusCode == 200
+        await PhoneControlEngine.shared.prepare()
+        state = PhoneControlEngine.shared.isReady ? .running : .stopped
     }
 }
