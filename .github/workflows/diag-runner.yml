@@ -1,0 +1,11 @@
+name: Runner diagnostic
+on:
+  workflow_dispatch:
+jobs:
+  diag:
+    runs-on: macos-26
+    steps:
+      - run: |
+          sw_vers
+          ls /Applications | grep -i xcode || true
+          xcodebuild -version || true
