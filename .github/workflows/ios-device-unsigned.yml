@@ -3,6 +3,8 @@
 name: iOS device unsigned
 
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
