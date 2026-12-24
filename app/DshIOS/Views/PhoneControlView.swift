@@ -11,13 +11,13 @@ struct PhoneControlView: View {
     @State private var engine = PhoneControlEngine.shared
     @Environment(\.scenePhase) private var scenePhase
 
-    private static let tintMap: [PhoneControlEngine.Phase: Color] = [
-        .ready: .green, .failed: .red, .pairing: .orange, .pairPending: .orange,
-    ]
-
     private var tint: Color {
-        if case .failed = engine.phase { return .red }
-        return Self.tintMap[engine.phase] ?? .gray
+        switch engine.phase {
+        case .ready: .green
+        case .failed: .red
+        case .pairing, .pairPending: .orange
+        default: .gray
+        }
     }
 
     var body: some View {
