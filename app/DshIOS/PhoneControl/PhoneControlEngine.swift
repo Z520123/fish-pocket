@@ -82,6 +82,14 @@ final class PhoneControlEngine {
     private(set) var frameCount = 0
     private(set) var message = ""
     private(set) var lastError: String?
+    private(set) var debugLog: [String] = []
+
+    private func note(_ line: String) {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "HH:mm:ss"
+        debugLog.append("\(formatter.string(from: Date())) \(line)")
+        if debugLog.count > 40 { debugLog.removeFirst(debugLog.count - 40) }
+    }
 
     @ObservationIgnored private var client: DeviceHubClient?
     @ObservationIgnored private var session: DeviceSession?
@@ -211,6 +219,7 @@ final class PhoneControlEngine {
         // 授权设备准备：缺少开发者镜像时，原生运行时会在这次连接里下载并个性化
         // Apple 的开发者镜像（约 21 MB，设备标识会发给 Apple），再继续连接。
         let token: UInt64 = target.id.rawValue.withCString { skyphone_prepare_ddi($0) }
+        note("connect device=\(target.id.rawValue) token=\(token)")
         if token != 0 {
             message = "正在连接 \(target.name)… 如果缺少开发者镜像，会先下载并安装（约 21 MB，可能要 1–2 分钟，请保持解锁并联网）。"
         }
@@ -221,20 +230,26 @@ final class PhoneControlEngine {
             do {
                 self?.message = "正在准备开发者镜像文件（约 21 MB，第一次需要下载）…"
                 try await Self.ensureDeveloperImageFiles()
+                self?.note("ddi files ready")
             } catch {
                 if let self {
+                    self.note("ddi files failed: \(error.localizedDescription)")
                     self.phase = .failed(String(localized: "准备失败"))
                     self.message = "下载 Apple 开发者镜像失败：\(error.localizedDescription)。需要能访问 api.github.com，稍后重试即可。"
                 }
                 return
             }
-            if token != 0 { _ = skyphone_arm_ddi(token) }
+            let armed = token != 0 ? skyphone_arm_ddi(token) : false
+            self?.note("arm=\(armed)")
             do {
+                self?.note("connecting…")
                 let opened = try await client.connect(target.id)
+                self?.note("connected id=\(opened.id.rawValue.uuidString.prefix(8))")
                 guard let self else { await opened.disconnect(); return }
                 self.attach(opened)
             } catch {
                 guard let self else { return }
+                self.note("connect threw: \(error)")
                 self.lastError = String(describing: error)
                 self.phase = .failed(String(localized: "连接失败"))
                 if let hub = error as? DeviceHubError,
@@ -297,6 +312,7 @@ final class PhoneControlEngine {
 
     private func sessionEnded(_ opened: DeviceSession, message text: String) {
         guard session?.id == opened.id else { return }
+        note("session ended: \(text)")
         eventsTask?.cancel()
         framesTask?.cancel()
         session = nil
@@ -477,7 +493,18 @@ final class PhoneControlEngine {
             bundledComplete = false
             break
         }
-        if bundledComplete { return }
+        if bundledComplete {
+            let directory = FileManager.default.temporaryDirectory
+                .appendingPathComponent("skyphone-ddi", isDirectory: true)
+            try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            for file in ddiFiles {
+                let target = directory.appendingPathComponent(file.name)
+                if let data = try? Data(contentsOf: target), data.count == file.size { continue }
+                try? FileManager.default.removeItem(at: target)
+                try? FileManager.default.copyItem(at: bundled.appendingPathComponent(file.name), to: target)
+            }
+            return
+        }
         // 兜底：包内没有时从 api.github.com 下到临时目录。
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("skyphone-ddi", isDirectory: true)

@@ -115,6 +115,23 @@ struct PhoneControlView: View {
             }
             .groupedRow()
 
+            if !engine.debugLog.isEmpty {
+                Section {
+                    VStack(alignment: .leading, spacing: 3) {
+                        ForEach(Array(engine.debugLog.enumerated()), id: \.offset) { _, line in
+                            Text(line)
+                                .font(.caption2.monospaced())
+                                .foregroundStyle(.secondary)
+                                .textSelection(.enabled)
+                        }
+                    }
+                    .padding(.vertical, 2)
+                } header: {
+                    Text("诊断日志")
+                }
+                .groupedRow()
+            }
+
             Section {
                 VStack(alignment: .leading, spacing: 8) {
                     Label("先打开 LocalDevVPN", systemImage: "vpn")
