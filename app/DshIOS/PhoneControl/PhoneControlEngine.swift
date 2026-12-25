@@ -382,6 +382,24 @@ final class PhoneControlEngine {
 
     // MARK: - screen
 
+    /// 等一帧比 count 更新的画面（动作后给界面一点时间刷新）。
+    func waitForNewFrame(after count: Int, timeout: TimeInterval = 2.0) async {
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if frameCount > count { return }
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+    }
+
+    /// 等一帧足够新的画面（/screenshot 前用，避免返回旧画面）。
+    func waitForFreshFrame(maxAge: TimeInterval = 0.4, timeout: TimeInterval = 2.0) async {
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if let at = lastFrameAt, Date().timeIntervalSince(at) <= maxAge { return }
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+    }
+
     /// 最新一帧的 PNG（供本地 HTTP 接口返回给智能体）。
     func screenshotPNG() throws -> Data {
         guard let frame = latestFrame, let at = lastFrameAt else { throw EngineError.noFrame }
@@ -416,7 +434,9 @@ final class PhoneControlEngine {
         guard (0..<1).contains(x), (0..<1).contains(y) else {
             throw EngineError.invalid("坐标 x、y 要在 0 到 1 之间（归一化坐标）。")
         }
+        let before = frameCount
         try await send(.tap(TargetPixelPoint(x: x * Double(width), y: y * Double(height))))
+        await waitForNewFrame(after: before)
     }
 
     func swipe(fromX: Double, fromY: Double, toX: Double, toY: Double, duration: Double) async throws {
@@ -429,6 +449,7 @@ final class PhoneControlEngine {
         let seconds = min(max(duration, 0.2), 1.0)
         let start = TargetPixelPoint(x: fromX * Double(width), y: fromY * Double(height))
         let end = TargetPixelPoint(x: toX * Double(width), y: toY * Double(height))
+        let before = frameCount
         do {
             try await send(.touch(TouchCommand(contactID: 0, point: start, phase: .began)))
             let steps = 12
@@ -445,6 +466,7 @@ final class PhoneControlEngine {
             try? await send(.releaseAllInput)
             throw error
         }
+        await waitForNewFrame(after: before)
     }
 
     func typeText(_ text: String) async throws {
@@ -459,20 +481,26 @@ final class PhoneControlEngine {
         }) else {
             throw EngineError.invalid("只支持可打印的 ASCII 字符（英文键盘布局，先点中输入框再输入）。")
         }
+        let before = frameCount
         do {
+            // 字符间多留一点时间，太快容易丢键。
             for character in characters {
                 try await send(.keyTap(.character(character), modifiers: []))
-                try await Task.sleep(for: .milliseconds(60))
+                try await Task.sleep(for: .milliseconds(110))
             }
+            try await Task.sleep(for: .milliseconds(150))
         } catch {
             try? await send(.releaseAllInput)
             throw error
         }
+        await waitForNewFrame(after: before)
     }
 
     func pressHome() async throws {
         _ = try currentGeometry()
+        let before = frameCount
         try await send(.buttonTap(.home))
+        await waitForNewFrame(after: before)
     }
 
     private func send(_ command: DeviceCommand) async throws {

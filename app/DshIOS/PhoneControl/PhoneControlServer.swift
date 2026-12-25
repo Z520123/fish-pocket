@@ -207,6 +207,7 @@ final class PhoneControlServer {
             case "/status":
                 return statusResponse()
             case "/screenshot", "/screenshot.png":
+                await engine.waitForFreshFrame()
                 do {
                     let png = try engine.screenshotPNG()
                     return Response(status: 200, contentType: "image/png", body: png)
