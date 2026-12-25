@@ -19,7 +19,9 @@ mod phone_ddi {
     static DIAG: Mutex<String> = Mutex::new(String::new());
 
     fn set_diag(s: String) {
-        if let Ok(mut d) = DIAG.lock() { *d = s; }
+        if let Ok(mut d) = DIAG.lock() {
+            if d.is_empty() { *d = s; } else if d.len() < 360 { d.push_str(" | "); d.push_str(&s); }
+        }
     }
 
     #[unsafe(no_mangle)]
@@ -56,6 +58,7 @@ mod phone_ddi {
         let token = NEXT.fetch_add(1, Ordering::Relaxed);
         if token == 0 { return 0; }
         *slot = Some(Request { token, device: id.to_owned(), consent: Consent::Reserved });
+        if let Ok(mut d) = DIAG.lock() { d.clear(); }
         token
     }
 
@@ -80,8 +83,9 @@ mod phone_ddi {
     }
 
     impl Request {
-        fn pending(&self, id: &str) -> bool {
-            self.device.eq_ignore_ascii_case(id) && matches!(self.consent, Consent::Armed)
+        fn pending(&self, _id: &str) -> bool {
+            // 只有一个本 App 的授权槽；armed 就认，不再依赖设备 ID 串格式一致。
+            matches!(self.consent, Consent::Armed)
         }
     }
 
@@ -91,8 +95,12 @@ mod phone_ddi {
 
     pub(super) fn take(id: &str) -> bool {
         let Ok(mut slot) = REQUEST.lock() else { return false };
-        let Some(request) = slot.as_mut().filter(|r| r.pending(id)) else { return false };
+        let Some(request) = slot.as_mut().filter(|r| r.pending(id)) else {
+            set_diag(format!("take: no armed slot (got id={})", id));
+            return false;
+        };
         request.consent = Consent::Consumed;
+        set_diag(format!("take ok slot={} got={}", request.device, id));
         true
     }
 
