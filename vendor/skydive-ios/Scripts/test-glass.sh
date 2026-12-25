@@ -6,6 +6,7 @@ trap 'rm -rf "$tmp"' EXIT
 cat > "$tmp/main.swift" <<'SWIFT'
 import AppKit
 import MetalKit
+import simd
 let device = MTLCreateSystemDefaultDevice()!
 let source = NSImage(contentsOfFile:"Examples/CellUseDemo/SkydiveHero.png")!.cgImage(forProposedRect:nil,context:nil,hints:nil)!
 let glass = try SkydiveGlass(device:device,image:source,samples:1)
@@ -28,7 +29,8 @@ for i in [0,3,7] {
     pass.depthAttachment.loadAction = .clear
     pass.depthAttachment.clearDepth = 1
     let buffer = glass.queue.makeCommandBuffer()!
-    glass.draw(buffer.makeRenderCommandEncoder(descriptor:pass)!,time:Float(i),listening:0)
+    glass.draw(buffer.makeRenderCommandEncoder(descriptor:pass)!, time:Float(i), listening:0,
+               orientation:simd_quatf(real:1,imag:.zero), offset:.zero)
     buffer.commit()
     buffer.waitUntilCompleted()
     precondition(buffer.status == .completed)

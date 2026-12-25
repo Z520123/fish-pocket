@@ -6,12 +6,23 @@ import Testing
     let action = PhoneAction.swipe(fromX: 0.5, fromY: 0.8, toX: 0.5, toY: 0.2, duration: 0.6)
     var events: [PhoneInputEvent] = []
     var delays: [Double] = []
-    try await PhoneInputDelivery.deliver(action, contextIsValid: { true }, send: { events.append($0) }, sleep: { delays.append($0) })
+    var time = 0.0
+    try await PhoneInputDelivery.deliver(action, contextIsValid: { true }, send: {
+        events.append($0)
+        time += 0.01
+    }, now: { time }, sleep: { delays.append($0); time += $0 })
     #expect(events.count == 13 && delays.count == 12)
     #expect(events.first == .touch(x: 0.5, y: 0.8, phase: .began))
     guard case let .touch(x, y, phase) = events.last else { Issue.record("Missing release"); return }
     #expect(x == 0.5 && abs(y - 0.2) < 0.0001 && phase == .ended)
-    #expect(abs(delays.reduce(0, +) - 0.6) < 0.0001)
+    #expect(abs(delays.reduce(0, +) - 0.48) < 0.0001)
+    #expect(abs(time - 0.61) < 0.0001)
+    events = []
+    try await PhoneInputDelivery.deliver(action, contextIsValid: { true }, send: {
+        events.append($0)
+        time += 0.06
+    }, now: { time }, sleep: { _ in Issue.record("Already behind schedule") })
+    #expect(events.count == 13)
     events = []
     enum Interrupted: Error { case disconnected }
     do {
@@ -36,6 +47,30 @@ import Testing
     #expect(events.isEmpty)
     try await PhoneInputDelivery.deliver(.typeText("Hello 20!"), contextIsValid: { true }, send: { events.append($0) }, sleep: { _ in })
     #expect(events == Array("Hello 20!").map { .character($0) })
+}
+
+@Test @MainActor func typingAllowsForQueuedKeyRelease() async throws {
+    for text in ["a", "Mississippi 11!!", String(repeating: "A", count: 32)] {
+        var events: [PhoneInputEvent] = []
+        var gaps: [Int] = []
+        try await PhoneInputDelivery.deliver(.typeText(text), contextIsValid: { true },
+            send: { events.append($0) }, sleep: { delay in
+                #expect(delay == 0.020)
+                gaps.append(events.count)
+            })
+        #expect(events == text.map { .character($0) })
+        #expect(gaps == Array(1...text.count))
+    }
+}
+
+@Test @MainActor func interruptedTypingReleasesWithoutSendingAnotherKey() async throws {
+    var events: [PhoneInputEvent] = []
+    do {
+        try await PhoneInputDelivery.deliver(.typeText("abc"), contextIsValid: { true },
+            send: { events.append($0) }, sleep: { _ in throw CancellationError() })
+        Issue.record("Cancelled text completed")
+    } catch is CancellationError {}
+    #expect(events == [.character("a"), .releaseAll])
 }
 
 @Test @MainActor func changedContextStopsTextWithoutReplayingPrefix() async {
@@ -106,4 +141,13 @@ private func inputReadyRunner() -> (PhoneActionRunner, PhoneFrame) {
             #expect(delays.last == 0.12)
         }
     }
+}
+
+
+@Test @MainActor func acknowledgedKeysDoNotAddSleeps() async throws {
+    var events = [PhoneInputEvent]()
+    try await PhoneInputDelivery.deliver(.typeText("Mississippi 11!!"), acknowledgesKeyRelease:true,
+        contextIsValid: { true }, send: { events.append($0) },
+        sleep: { _ in Issue.record("Extra wait after key release") })
+    #expect(events == "Mississippi 11!!".map { .character($0) })
 }

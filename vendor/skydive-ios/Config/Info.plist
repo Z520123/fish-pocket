@@ -2,15 +2,24 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
   <key>CFBundleDevelopmentRegion</key><string>en</string>
-  <key>CFBundleDisplayName</key><string>Skydive</string>
+  <key>CFBundleDisplayName</key><string>SkyPhone</string>
   <key>CFBundleExecutable</key><string>$(EXECUTABLE_NAME)</string>
   <key>CFBundleIdentifier</key><string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
   <key>CFBundleName</key><string>$(PRODUCT_NAME)</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>0.30.0</string>
-  <key>CFBundleVersion</key><string>76</string>
+  <key>CFBundleURLTypes</key>
+  <array><dict>
+    <key>CFBundleURLName</key><string>$(PRODUCT_BUNDLE_IDENTIFIER).reply</string>
+    <key>CFBundleURLSchemes</key><array><string>skydive</string></array>
+  </dict></array>
+  <key>CFBundleVersion</key><string>87</string>
+  <key>SkyPhoneReviewCode</key><string>$(SKYPHONE_REVIEW_CODE)</string>
+  <key>SkyPhoneMixpanelToken</key><string>$(SKYPHONE_MIXPANEL_TOKEN)</string>
+  <key>SkyPhoneMixpanelRegion</key><string>$(SKYPHONE_MIXPANEL_REGION)</string>
   <key>UIBackgroundModes</key><array><string>audio</string><string>processing</string></array>
   <key>BGTaskSchedulerPermittedIdentifiers</key><array><string>$(PRODUCT_BUNDLE_IDENTIFIER).probe.*</string></array>
+  <key>NSCameraUsageDescription</key><string>SkyPhone AI uses a video library for live screen sharing. Screen sharing does not use your camera. You can deny camera access.</string>
   <key>NSMicrophoneUsageDescription</key><string>Share your voice with OpenAI during a live session.</string>
   <key>NSLocalNetworkUsageDescription</key><string>Skydive uses the local network to find and pair with this iPhone so you can control it by voice.</string>
   <key>NSBonjourServices</key><array>
@@ -20,9 +29,19 @@
   </array>
   <key>NSSupportsLiveActivities</key><true/>
   <key>NSSupportsLiveActivitiesFrequentUpdates</key><true/>
-  <key>UILaunchScreen</key><dict/>
+  <key>UILaunchStoryboardName</key><string>Launch</string>
   <key>UIApplicationSceneManifest</key><dict><key>UIApplicationSupportsMultipleScenes</key><false/></dict>
-  <key>UISupportedInterfaceOrientations</key><array><string>UIInterfaceOrientationPortrait</string></array>
+  <key>UISupportedInterfaceOrientations</key><array>
+    <string>UIInterfaceOrientationPortrait</string>
+    <string>UIInterfaceOrientationLandscapeLeft</string>
+    <string>UIInterfaceOrientationLandscapeRight</string>
+  </array>
+  <key>UISupportedInterfaceOrientations~ipad</key><array>
+    <string>UIInterfaceOrientationPortrait</string>
+    <string>UIInterfaceOrientationPortraitUpsideDown</string>
+    <string>UIInterfaceOrientationLandscapeLeft</string>
+    <string>UIInterfaceOrientationLandscapeRight</string>
+  </array>
   <key>UIRequiredDeviceCapabilities</key><array><string>arm64</string></array>
   <key>LSRequiresIPhoneOS</key><true/>
 </dict></plist>

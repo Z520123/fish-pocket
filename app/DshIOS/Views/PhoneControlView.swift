@@ -131,6 +131,13 @@ struct PhoneControlView: View {
                 }
                 .padding(.vertical, 4)
                 VStack(alignment: .leading, spacing: 8) {
+                    Label("第一次连接会准备开发者镜像", systemImage: "arrow.down.circle")
+                        .font(.subheadline.weight(.semibold))
+                    Text("如果这台 iPhone 还没装好匹配的开发者镜像，第一次「连接」会下载约 21 MB 的 Apple 开发者镜像并请 Apple 个性化（会把设备标识发给 Apple），保持解锁等 1–2 分钟即可，之后不用再下。")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+                .padding(.vertical, 4)
+                VStack(alignment: .leading, spacing: 8) {
                     Label("截图会发给模型服务商", systemImage: "eye")
                         .font(.subheadline.weight(.semibold))
                     Text("智能体看到的其他 App 画面，会随对话发给你选的模型服务商。付款、删除、替你发消息前，它会先问你；密码和验证码由你自己输入。")

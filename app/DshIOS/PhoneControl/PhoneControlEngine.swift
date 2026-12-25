@@ -2,6 +2,7 @@ import CellUse
 import DeviceHubClient
 import DeviceHubCore
 import DeviceHubDiagnostics
+import DeviceHubFFI
 import DeviceHubLive
 import DeviceHubMedia
 import DeviceHubPersistence
@@ -203,7 +204,15 @@ final class PhoneControlEngine {
         }
         phase = .connecting
         message = "正在连接 \(target.name)…（确认 LocalDevVPN 已连上，Device IP \(Self.deviceIP)）"
+        // 授权设备准备：缺少开发者镜像时，原生运行时会在这次连接里下载并个性化
+        // Apple 的开发者镜像（约 21 MB，设备标识会发给 Apple），再继续连接。
+        let token: UInt64 = target.id.rawValue.withCString { skyphone_prepare_ddi($0) }
+        if token != 0 {
+            message = "正在连接 \(target.name)… 如果缺少开发者镜像，会先下载并安装（约 21 MB，可能要 1–2 分钟，请保持解锁并联网）。"
+        }
         Task { [weak self] in
+            if token != 0 { _ = skyphone_arm_ddi(token) }
+            defer { if token != 0 { skyphone_finish_ddi(token) } }
             do {
                 let opened = try await client.connect(target.id)
                 guard let self else { await opened.disconnect(); return }
@@ -212,7 +221,12 @@ final class PhoneControlEngine {
                 guard let self else { return }
                 self.lastError = String(describing: error)
                 self.phase = .failed(String(localized: "连接失败"))
-                self.message = "连接失败：\(error)。请确认 LocalDevVPN 已开启、设备 IP 是 10.7.0.1。"
+                if let hub = error as? DeviceHubError,
+                   hub == .developerImageUnavailable || hub == .developerImageIncompatible {
+                    self.message = "开发者镜像还没准备好。确认手机已解锁、Wi‑Fi 能上网后重新点「连接」，会先下载并安装 Apple 开发者镜像（约 21 MB，1–2 分钟）。多次失败的话需要用 Mac 上的 Xcode 准备这台设备。"
+                } else {
+                    self.message = "连接失败：\(error)。请确认 LocalDevVPN 已开启、设备 IP 是 10.7.0.1。"
+                }
             }
         }
     }

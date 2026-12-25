@@ -30,6 +30,39 @@ import Foundation
         watchdog.cancel()
         precondition(grant == "fixture")
         print("Browser sign-in loopback and state checks passed")
+
+        let offerResponse = Data(#"{"transport":{"sdp":"fixture-answer"}}"#.utf8)
+        for status in [200, 201] {
+            let answer = try GlideAccount.sessionAnswer(from:offerResponse,status:status)
+            precondition(answer == "fixture-answer")
+        }
+
+        let errorResponse = #"{"error":{"message":"Forbidden"}}"#
+        let failures: [(Int, String, String)] = [
+            (403, errorResponse, "Skydive denied access for this ChatGPT account."),
+            (403, #"{"detail":"Forbidden"}"#, "Skydive denied access for this ChatGPT account."),
+            (403, "<html>Forbidden</html>", "Skydive couldn’t start the session (HTTP 403)."),
+            (401, errorResponse, "Skydive couldn’t verify your ChatGPT sign-in."),
+            (429, errorResponse, "Skydive is limiting session starts."),
+            (503, errorResponse, "Skydive couldn’t start the session (HTTP 503)."),
+            (200, "invalid JSON", "Skydive couldn’t start the session (HTTP 200)."),
+        ]
+        for (status, body, message) in failures {
+            do {
+                _ = try GlideAccount.sessionAnswer(from:Data(body.utf8),status:status)
+                fatalError("Expected session response HTTP \(status) to fail")
+            } catch {
+                precondition(error.localizedDescription.hasPrefix(message))
+                precondition((error is SkydiveAccessDenied) == (status == 403 && body.hasPrefix("{")))
+            }
+        }
+        let legacy = Data(#"{"access":"fixture"}"#.utf8)
+        var stored = try JSONDecoder().decode(GlideSession.self,from:legacy)
+        precondition(stored.skydiveAccessDenied == nil)
+        stored.skydiveAccessDenied = true
+        let roundTrip = try JSONDecoder().decode(GlideSession.self,from:JSONEncoder().encode(stored))
+        precondition(roundTrip.skydiveAccessDenied == true)
+        print("Skydive session access response checks passed")
     }
 }
 SWIFT

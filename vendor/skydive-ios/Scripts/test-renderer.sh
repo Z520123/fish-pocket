@@ -9,11 +9,15 @@ import CoreVideo
 import Foundation
 
 @main struct Test {
-    static func picture(_ change:Bool, row:Int = 0, status:Bool = false, green:Bool = false) -> CGImage {
+    static func picture(_ change:Bool, row:Int = 0, status:Bool = false, green:Bool = false, spinner:Int = 0) -> CGImage {
         let c = CGContext(data:nil,width:64,height:128,bitsPerComponent:8,bytesPerRow:256,
                           space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue)!
         c.setFillColor(CGColor(gray:0.5,alpha:1))
         c.fill(CGRect(x:0,y:0,width:64,height:128))
+        if spinner > 0 {
+            c.setFillColor(CGColor(gray:1,alpha:1))
+            c.fill(CGRect(x:spinner,y:66,width:3,height:3))
+        }
         if green {
             c.setFillColor(CGColor(red:0.1,green:0.85,blue:0.1,alpha:1))
             c.fill(CGRect(x:52,y:62,width:9,height:4))
@@ -42,6 +46,8 @@ import Foundation
         }
         precondition(!pacing.shouldRender(t+0.5,urgent:false))
         precondition(pacing.shouldRender(t+0.5,urgent:true))
+        precondition(!pacing.shouldRender(t+0.5,urgent:true))
+        precondition(pacing.shouldRender(t+0.51,urgent:true))
         pacing.rendered(duplicate:false)
         precondition(pacing.shouldRender(t+0.65,urgent:false))
         let first = await renderer.prepare(picture(false),time:t,compareWith:nil)
@@ -57,15 +63,37 @@ import Foundation
         let stale = await renderer.prepare(picture(true),time:t+0.4,compareWith:t)
         precondition(stale?.duplicate == false)
         let lift = t+1
-        for (delay,row,expected) in [(0.4,30,true),(0.45,30,true),(0.7,50,true),(1.0,50,false),(2.1,60,false)] {
-            let frame = await renderer.prepare(picture(false,row:row),time:lift+delay,compareWith:nil,scrollEnded:lift)
-            precondition(frame?.moving == expected)
-            precondition(frame?.settleLimitReached == (delay >= 2))
+        let baseline = await renderer.prepare(picture(false,row:30),time:lift,compareWith:nil)!
+        var list = ScreenConfirmation(before:baseline.sample,kind:.scroll)
+        for x in [30,35] {
+            let frame = await renderer.prepare(picture(false,row:30,spinner:x),time:lift+Double(x),compareWith:nil)!
+            precondition(!list.accepts(frame.sample,at:lift+Double(x)))
         }
-        let secondLift = t+3
-        for (delay,row,expected) in [(0.13,0,true),(0.27,50,true),(0.45,0,false),(0.61,50,false),(0.8,80,true)] {
-            let frame = await renderer.prepare(picture(false,row:row),time:secondLift+delay,compareWith:nil,scrollEnded:secondLift)
-            precondition(frame?.moving == expected && frame?.settleLimitReached == false)
+        precondition(list.unchanged)
+        for kind in [ScreenConfirmation.Kind.launch, .tap, .navigation, .scroll] {
+            var gate = ScreenConfirmation(before:baseline.sample,kind:kind)
+            // Identical captures, a status-only update and a blank loading
+            // view must never unblock input, even after the old timeout.
+            for (delay,row) in [(0.01,30),(0.11,30),(0.21,30),(0.31,0),(2.1,0),(2.2,30)] {
+                let screen = await renderer.prepare(picture(false,row:row,status:true),time:lift+delay,compareWith:nil)!
+                precondition(!gate.accepts(screen.sample,at:lift+delay))
+            }
+            precondition(!gate.unchanged)
+            precondition(!gate.accepts(baseline.sample,at:lift+2.21))
+            precondition(gate.unchanged)
+            gate.captureInterrupted()
+            precondition(!gate.unchanged)
+            for (delay,row,accepted) in [(2.3,50,false),(2.59,80,false),(2.59,80,false),(2.61,80,true)] {
+                let screen = await renderer.prepare(picture(false,row:row),time:lift+delay,compareWith:nil)!
+                precondition(gate.accepts(screen.sample,at:lift+delay) == accepted)
+                precondition(!gate.unchanged)
+            }
+            let next = await renderer.prepare(picture(false,row:50),time:lift+3,compareWith:nil)!
+            gate.captureInterrupted()
+            precondition(!gate.accepts(next.sample,at:lift+3))
+            gate.captureInterrupted()
+            precondition(!gate.accepts(next.sample,at:lift+4))
+            precondition(gate.accepts(next.sample,at:lift+4.2))
         }
         let tick = t+5
         _ = await renderer.prepare(picture(false),time:tick,compareWith:nil)
@@ -79,7 +107,7 @@ import Foundation
         let unrelated = await renderer.prepare(picture(false,row:20,green:true),time:tick+0.8,compareWith:nil,tapTarget:CGPoint(x:0.88,y:0.3),reference:tick+0.6)
         precondition(unrelated?.switchChanged == false)
         print("Local switch change, unchanged view, scroll and unrelated switch passed")
-        print("Vertical scroll settling and animated content timeout passed")
+        print("Stale frames, loading screens, motion and immediate stable change passed")
         print("Frame pool, identical screen, single-pixel change, forced update and stale reference passed")
     }
 }
