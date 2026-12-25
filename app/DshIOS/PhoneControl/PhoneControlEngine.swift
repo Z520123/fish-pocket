@@ -110,6 +110,14 @@ final class PhoneControlEngine {
     @ObservationIgnored private var latestFrame: RemoteDisplayFrame?
     @ObservationIgnored private var pngCache: (at: Date, data: Data)?
     @ObservationIgnored private var prepared = false
+    @ObservationIgnored private var ddiToken: UInt64 = 0
+
+    private func releaseDDIToken() {
+        if ddiToken != 0 {
+            skyphone_finish_ddi(ddiToken)
+            ddiToken = 0
+        }
+    }
 
     var isReady: Bool { phase == .ready && session != nil }
 
@@ -216,7 +224,7 @@ final class PhoneControlEngine {
 
     func connect(_ device: DeviceSummary? = nil) {
         guard let client else { return }
-        guard session == nil else { return }
+        guard session == nil, phase != .connecting else { return }
         let target = device
             ?? devices.first(where: { $0.reachability == .reachable })
             ?? devices.first
@@ -228,13 +236,14 @@ final class PhoneControlEngine {
         message = "正在连接 \(target.name)…（确认 LocalDevVPN 已连上，Device IP \(Self.deviceIP)）"
         // 授权设备准备：缺少开发者镜像时，原生运行时会在这次连接里下载并个性化
         // Apple 的开发者镜像（约 21 MB，设备标识会发给 Apple），再继续连接。
+        releaseDDIToken()
         let token: UInt64 = target.id.rawValue.withCString { skyphone_prepare_ddi($0) }
+        ddiToken = token
         note("connect device=\(target.id.rawValue) token=\(token)")
         if token != 0 {
             message = "正在连接 \(target.name)… 如果缺少开发者镜像，会先下载并安装（约 21 MB，可能要 1–2 分钟，请保持解锁并联网）。"
         }
         Task { [weak self] in
-            defer { if token != 0 { skyphone_finish_ddi(token) } }
             // raw.githubusercontent.com 在国内网络经常连不上：先从 api.github.com
             // 把 5 个固定镜像文件下到 tmp/skyphone-ddi，Rust 那边校验后会直接用。
             do {
@@ -244,6 +253,7 @@ final class PhoneControlEngine {
             } catch {
                 if let self {
                     self.note("ddi files failed: \(error.localizedDescription)")
+                    self.releaseDDIToken()
                     self.phase = .failed(String(localized: "准备失败"))
                     self.message = "下载 Apple 开发者镜像失败：\(error.localizedDescription)。需要能访问 api.github.com，稍后重试即可。"
                 }
@@ -261,6 +271,7 @@ final class PhoneControlEngine {
                 guard let self else { return }
                 self.note("connect threw: \(error)")
                 self.noteRustDiag()
+                self.releaseDDIToken()
                 self.lastError = String(describing: error)
                 self.phase = .failed(String(localized: "连接失败"))
                 if let hub = error as? DeviceHubError,
@@ -325,6 +336,7 @@ final class PhoneControlEngine {
         guard session?.id == opened.id else { return }
         note("session ended: \(text)")
         noteRustDiag()
+        releaseDDIToken()
         eventsTask?.cancel()
         framesTask?.cancel()
         session = nil
@@ -339,6 +351,7 @@ final class PhoneControlEngine {
     }
 
     func disconnect() async {
+        releaseDDIToken()
         eventsTask?.cancel(); eventsTask = nil
         framesTask?.cancel(); framesTask = nil
         let current = session
@@ -359,6 +372,7 @@ final class PhoneControlEngine {
             if phase != .ready {
                 phase = .ready
                 message = "已就绪：智能体现在可以读屏和操作了。"
+                releaseDDIToken()
             }
         } else if phase == .ready {
             phase = .connecting
