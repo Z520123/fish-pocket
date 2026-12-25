@@ -129,7 +129,7 @@ jobs:
         run: |
           xcodebuild -project DshIOS.xcodeproj -scheme DshIOS \
             -destination 'generic/platform=iOS' \
-            -derivedDataPath build/DerivedData -skipPackagePluginValidation \
+            -derivedDataPath build/DerivedData -skipPackagePluginValidation -skipMacroValidation \
             CODE_SIGNING_ALLOWED=NO \
             build -quiet
 
