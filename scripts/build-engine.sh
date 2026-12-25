@@ -110,5 +110,14 @@ for notice in "$src"/notices/*.NOTICE; do
   name="$(basename "$notice" .NOTICE)"
   [ -d "$nm/$name" ] && cp "$notice" "$nm/$name/NOTICE"
 done
+# Signing tools on the device flatten symlinks into text files; expand them here so
+# the installed bundle has real files (e.g. the require-builtin iOS shim, .bin links).
+while IFS= read -r link; do
+  target="$(readlink "$link")"
+  case "$target" in /*) ;; *) target="$(dirname "$link")/$target" ;; esac
+  if [ -d "$target" ]; then rm -f "$link" && cp -R "$target" "$link"
+  elif [ -f "$target" ]; then rm -f "$link" && cp "$target" "$link"
+  fi
+done < <(find "$out" -type l)
 after=$(du -sk "$nm" | cut -f1)
 echo "engine: $out ($((before/1024)) MB -> $((after/1024)) MB)"
