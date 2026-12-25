@@ -18,6 +18,9 @@ import UniformTypeIdentifiers
 @_silgen_name("skyphone_set_ddi_dir")
 private func skyphoneSetDDIDir(_ path: UnsafePointer<CChar>) -> Bool
 
+@_silgen_name("skyphone_ddi_diag")
+private func skyphoneDdiDiag(_ buffer: UnsafeMutablePointer<CChar>, _ length: Int) -> Int
+
 /// 手机控制：把 skydive-ios 的手机控制部分（cell-use / DeviceHub）接进 Fish Pocket。
 ///
 /// 配对、连接、截图和输入注入都在这里完成。外部 VPN（LocalDevVPN，Device IP 10.7.0.1）
@@ -89,6 +92,13 @@ final class PhoneControlEngine {
         formatter.dateFormat = "HH:mm:ss"
         debugLog.append("\(formatter.string(from: Date())) \(line)")
         if debugLog.count > 40 { debugLog.removeFirst(debugLog.count - 40) }
+    }
+
+    private func noteRustDiag() {
+        var buffer = [CChar](repeating: 0, count: 512)
+        let count = skyphoneDdiDiag(&buffer, buffer.count)
+        guard count > 0 else { return }
+        note("rust: " + String(cString: buffer))
     }
 
     @ObservationIgnored private var client: DeviceHubClient?
@@ -250,6 +260,7 @@ final class PhoneControlEngine {
             } catch {
                 guard let self else { return }
                 self.note("connect threw: \(error)")
+                self.noteRustDiag()
                 self.lastError = String(describing: error)
                 self.phase = .failed(String(localized: "连接失败"))
                 if let hub = error as? DeviceHubError,
@@ -313,6 +324,7 @@ final class PhoneControlEngine {
     private func sessionEnded(_ opened: DeviceSession, message text: String) {
         guard session?.id == opened.id else { return }
         note("session ended: \(text)")
+        noteRustDiag()
         eventsTask?.cancel()
         framesTask?.cancel()
         session = nil

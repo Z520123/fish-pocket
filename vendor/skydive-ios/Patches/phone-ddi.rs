@@ -16,6 +16,23 @@ mod phone_ddi {
 
     static REQUEST: Mutex<Option<Request>> = Mutex::new(None);
     static LOCAL_DDI_DIR: Mutex<Option<String>> = Mutex::new(None);
+    static DIAG: Mutex<String> = Mutex::new(String::new());
+
+    fn set_diag(s: String) {
+        if let Ok(mut d) = DIAG.lock() { *d = s; }
+    }
+
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn skyphone_ddi_diag(buf: *mut std::ffi::c_char, len: usize) -> usize {
+        let Ok(d) = DIAG.lock() else { return 0 };
+        let bytes = d.as_bytes();
+        let n = bytes.len().min(len.saturating_sub(1));
+        unsafe {
+            std::ptr::copy_nonoverlapping(bytes.as_ptr(), buf as *mut u8, n);
+            *((buf as *mut u8).add(n)) = 0;
+        }
+        n
+    }
 
     /// 宿主把 App 包里自带的开发者镜像目录告诉运行时（没有网络下载时用）。
     #[unsafe(no_mangle)]
@@ -64,7 +81,7 @@ mod phone_ddi {
 
     impl Request {
         fn pending(&self, id: &str) -> bool {
-            self.device == id && matches!(self.consent, Consent::Armed)
+            self.device.eq_ignore_ascii_case(id) && matches!(self.consent, Consent::Armed)
         }
     }
 
@@ -128,16 +145,21 @@ mod phone_ddi {
             candidates.push(std::env::temp_dir().join("skyphone-ddi").join(file.0));
             for local in candidates {
                 if let Ok(bytes) = std::fs::read(&local) {
-                    if valid(&bytes, file) { return Ok(bytes); }
+                    if valid(&bytes, file) {
+                        set_diag(format!("fetch[{}] local ok: {}", index, local.display()));
+                        return Ok(bytes);
+                    }
                 }
             }
         }
+        set_diag(format!("fetch[{}] local missing, net {}", index, file.0));
         let response = idevice::http::HttpRequest::get(format!("{ROOT}/{}", file.0))
             .https_only()
             .send()
             .await
-            .map_err(|_| developer_image_unavailable())?;
+            .map_err(|e| { set_diag(format!("fetch[{}] net err: {:?}", index, e)); developer_image_unavailable() })?;
         if response.status != 200 || !valid(&response.body, file) {
+            set_diag(format!("fetch[{}] bad status {}", index, response.status));
             return Err(developer_image_unavailable());
         }
         Ok(response.body)
@@ -191,7 +213,9 @@ mod phone_ddi {
             .iter()
             .all(|key| features.iter().any(|v| v == key))
         });
-        if image_present(provider, handshake).await? {
+        let present = image_present(provider, handshake).await?;
+        set_diag(format!("prepare auth={} supported={} present={}", authorized, supported, present));
+        if present {
             return Ok(DeveloperReady);
         }
         if !supported {
@@ -203,11 +227,14 @@ mod phone_ddi {
         let bundle = assets().await?;
         // Xcode or another session may have installed it during the download.
         if image_present(provider, handshake).await? {
+            set_diag("installed during download".into());
             return Ok(DeveloperReady);
         }
         // install_ddi obtains a fresh nonce, requests Apple's ticket and
         // re-queries the installed list. Never remove a pre-existing image.
+        set_diag("installing ddi".into());
         if let Err(error) = cryptexd::install_ddi(provider, handshake, &bundle).await {
+            set_diag(format!("install err: {:?}", error));
             if !matches!(error, IdeviceError::Socket(_) | IdeviceError::ImageNotMounted) {
                 return Err(developer_image_incompatible());
             }
