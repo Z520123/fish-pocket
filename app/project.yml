@@ -116,7 +116,12 @@ targetTemplates:
         excludes:
           - "MiniApps/MiniAppExamples/**"
           - "KuroWorkshopRenderer/**"
+          - "PhoneControl/ddi/**"
       - path: DshIOS/KuroWorkshopRenderer
+        type: folder
+        buildPhase: resources
+      # 手机控制用的 Apple 开发者镜像（CI 构建时下载，构建产物里是真实文件）。
+      - path: DshIOS/PhoneControl/ddi
         type: folder
         buildPhase: resources
       # 我的应用's examples, each a folder as the agent would write one (MiniAppExamples.swift).

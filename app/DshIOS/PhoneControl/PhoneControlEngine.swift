@@ -15,6 +15,9 @@ import PhoneProbeCore
 import PhoneProbeRouting
 import UniformTypeIdentifiers
 
+@_silgen_name("skyphone_set_ddi_dir")
+private func skyphoneSetDDIDir(_ path: UnsafePointer<CChar>) -> Bool
+
 /// 手机控制：把 skydive-ios 的手机控制部分（cell-use / DeviceHub）接进 Fish Pocket。
 ///
 /// 配对、连接、截图和输入注入都在这里完成。外部 VPN（LocalDevVPN，Device IP 10.7.0.1）
@@ -461,6 +464,21 @@ final class PhoneControlEngine {
     ]
 
     private static func ensureDeveloperImageFiles() async throws {
+        // 包内自带的开发者镜像（构建时放进 ddi/）：直接告诉 Rust 用它们，不再联网下载。
+        let bundled = Bundle.main.bundleURL.appendingPathComponent("ddi", isDirectory: true)
+        _ = bundled.path.withCString { skyphoneSetDDIDir($0) }
+        var bundledComplete = true
+        for file in ddiFiles {
+            let url = bundled.appendingPathComponent(file.name)
+            if let data = try? Data(contentsOf: url),
+               data.count == file.size, sha256Hex(data) == file.sha256 {
+                continue
+            }
+            bundledComplete = false
+            break
+        }
+        if bundledComplete { return }
+        // 兜底：包内没有时从 api.github.com 下到临时目录。
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("skyphone-ddi", isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)

@@ -15,6 +15,17 @@ mod phone_ddi {
     }
 
     static REQUEST: Mutex<Option<Request>> = Mutex::new(None);
+    static LOCAL_DDI_DIR: Mutex<Option<String>> = Mutex::new(None);
+
+    /// 宿主把 App 包里自带的开发者镜像目录告诉运行时（没有网络下载时用）。
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn skyphone_set_ddi_dir(dir: *const std::ffi::c_char) -> bool {
+        if dir.is_null() { return false; }
+        let Ok(path) = unsafe { std::ffi::CStr::from_ptr(dir) }.to_str() else { return false };
+        let Ok(mut slot) = LOCAL_DDI_DIR.lock() else { return false };
+        *slot = Some(path.to_owned());
+        true
+    }
 
     #[unsafe(no_mangle)]
     pub unsafe extern "C" fn skyphone_prepare_ddi(device: *const std::ffi::c_char) -> u64 {
@@ -108,9 +119,17 @@ mod phone_ddi {
         // 宿主 App 可能已经通过 api.github.com 把镜像文件下到 tmp/skyphone-ddi
         //（部分网络到 raw.githubusercontent.com 不通）；校验通过就用本地文件。
         {
-            let local = std::env::temp_dir().join("skyphone-ddi").join(file.0);
-            if let Ok(bytes) = std::fs::read(&local) {
-                if valid(&bytes, file) { return Ok(bytes); }
+            let mut candidates: Vec<std::path::PathBuf> = Vec::new();
+            if let Ok(slot) = LOCAL_DDI_DIR.lock() {
+                if let Some(dir) = slot.as_ref() {
+                    candidates.push(std::path::PathBuf::from(dir).join(file.0));
+                }
+            }
+            candidates.push(std::env::temp_dir().join("skyphone-ddi").join(file.0));
+            for local in candidates {
+                if let Ok(bytes) = std::fs::read(&local) {
+                    if valid(&bytes, file) { return Ok(bytes); }
+                }
             }
         }
         let response = idevice::http::HttpRequest::get(format!("{ROOT}/{}", file.0))

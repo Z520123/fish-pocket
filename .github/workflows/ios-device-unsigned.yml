@@ -119,6 +119,16 @@ jobs:
           rustup target add --toolchain 1.95.0 aarch64-apple-ios aarch64-apple-ios-sim
           bash Scripts/build-glide-pairing.sh
 
+      - name: Fetch developer image assets into the app bundle
+        run: |
+          rm -rf app/DshIOS/PhoneControl/ddi
+          mkdir -p app/DshIOS/PhoneControl/ddi
+          base="https://raw.githubusercontent.com/doronz88/DeveloperDiskImage/69c05aa371c3b85178bd293eea030a4bfb40b847/PersonalizedImages/Xcode_iOS_DDI_Cryptex"
+          for f in BuildManifest.plist Image.dmg.trustcache Image.dmg.cryptex_info Image.dmg.root_hash Image.dmg; do
+            curl -fL --retry 3 -o "app/DshIOS/PhoneControl/ddi/$f" "$base/$f"
+          done
+          ls -l app/DshIOS/PhoneControl/ddi
+
       - name: Generate project
         run: |
           command -v xcodegen >/dev/null || brew install xcodegen
