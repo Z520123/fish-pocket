@@ -105,6 +105,14 @@ mod phone_ddi {
 
     async fn fetch(index: usize) -> Result<Vec<u8>, PublicFailure> {
         let file = FILES[index];
+        // 宿主 App 可能已经通过 api.github.com 把镜像文件下到 tmp/skyphone-ddi
+        //（部分网络到 raw.githubusercontent.com 不通）；校验通过就用本地文件。
+        {
+            let local = std::env::temp_dir().join("skyphone-ddi").join(file.0);
+            if let Ok(bytes) = std::fs::read(&local) {
+                if valid(&bytes, file) { return Ok(bytes); }
+            }
+        }
         let response = idevice::http::HttpRequest::get(format!("{ROOT}/{}", file.0))
             .https_only()
             .send()

@@ -1,4 +1,5 @@
 import CellUse
+import CryptoKit
 import DeviceHubClient
 import DeviceHubCore
 import DeviceHubDiagnostics
@@ -211,8 +212,20 @@ final class PhoneControlEngine {
             message = "正在连接 \(target.name)… 如果缺少开发者镜像，会先下载并安装（约 21 MB，可能要 1–2 分钟，请保持解锁并联网）。"
         }
         Task { [weak self] in
-            if token != 0 { _ = skyphone_arm_ddi(token) }
             defer { if token != 0 { skyphone_finish_ddi(token) } }
+            // raw.githubusercontent.com 在国内网络经常连不上：先从 api.github.com
+            // 把 5 个固定镜像文件下到 tmp/skyphone-ddi，Rust 那边校验后会直接用。
+            do {
+                self?.message = "正在准备开发者镜像文件（约 21 MB，第一次需要下载）…"
+                try await Self.ensureDeveloperImageFiles()
+            } catch {
+                if let self {
+                    self.phase = .failed(String(localized: "准备失败"))
+                    self.message = "下载 Apple 开发者镜像失败：\(error.localizedDescription)。需要能访问 api.github.com，稍后重试即可。"
+                }
+                return
+            }
+            if token != 0 { _ = skyphone_arm_ddi(token) }
             do {
                 let opened = try await client.connect(target.id)
                 guard let self else { await opened.disconnect(); return }
@@ -424,5 +437,59 @@ final class PhoneControlEngine {
         } catch {
             throw EngineError.commandFailed(String(describing: error))
         }
+    }
+
+    // MARK: - developer image files
+
+    /// Apple 的 iOS 开发者镜像（Xcode 27C47）的 5 个文件，和 phone-ddi.rs 里的清单一致。
+    private static let ddiFiles: [(name: String, size: Int, sha256: String, blob: String)] = [
+        ("BuildManifest.plist", 804097,
+         "82dfaea6380c3c4e4c9f2d367b0f8524d3ccf3669ad5ce7d4a4f84b9daed61cb",
+         "01620a8777b0caaf9be92c8a03332fd7c11d0b3d"),
+        ("Image.dmg.trustcache", 1983,
+         "d679b8aba65c3b38a0effb50c6e64865bcf83501bf614e212bd1343731b540ba",
+         "b0d56a69d76fb8a642ab8aaaf675a270f563fa3f"),
+        ("Image.dmg.cryptex_info", 428,
+         "d4cc2a0ac05e7df055e508a121188f046e0c811fb51df3196b47fa6d27631dfc",
+         "4dc2a9bfe378e58d39287507ec4b8c557e2942c2"),
+        ("Image.dmg.root_hash", 229,
+         "757685da3dbc0d572682359ae9fb6ddcc53bf46f9af178359d55a03c6d40f500",
+         "4ad798acba57f5d43c062b57d61244bede794324"),
+        ("Image.dmg", 19717632,
+         "e4b0de4bdf85edaacd01da60813e19aace08c727acb4ceb0e5309c7a3d2d8cea",
+         "51a5349d5c3e90bcc10efe9526a21f01d3911baf"),
+    ]
+
+    private static func ensureDeveloperImageFiles() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("skyphone-ddi", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        for file in ddiFiles {
+            let target = directory.appendingPathComponent(file.name)
+            if let cached = try? Data(contentsOf: target),
+               cached.count == file.size,
+               sha256Hex(cached) == file.sha256 {
+                continue
+            }
+            guard let url = URL(string: "https://api.github.com/repos/doronz88/DeveloperDiskImage/git/blobs/\(file.blob)") else {
+                throw EngineError.invalid("bad url")
+            }
+            var request = URLRequest(url: url, timeoutInterval: 180)
+            request.setValue("application/vnd.github.raw+json", forHTTPHeaderField: "Accept")
+            request.setValue("fish-pocket-phone-control", forHTTPHeaderField: "User-Agent")
+            let (data, response) = try await URLSession.shared.data(for: request)
+            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+            guard status == 200 else {
+                throw EngineError.invalid("下载 \(file.name) 失败（HTTP \(status)）")
+            }
+            guard data.count == file.size, sha256Hex(data) == file.sha256 else {
+                throw EngineError.invalid("校验 \(file.name) 失败")
+            }
+            try data.write(to: target, options: .atomic)
+        }
+    }
+
+    private static func sha256Hex(_ data: Data) -> String {
+        SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
     }
 }
