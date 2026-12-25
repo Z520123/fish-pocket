@@ -32,15 +32,24 @@ TOKEN="$(cat ~/.phonecontrol/token)"
 
 ## 用起来
 
-先读屏，再行动：
+先读屏，再行动。**优先用 `/ocr`**：本机 Vision 把最新画面里的文字识别成「文本 + 坐标」，不用把大图发给模型，更快也更省 token：
 
 ```bash
-curl -s -H "X-Token: $TOKEN" http://127.0.0.1:8200/status
+curl -s -H "X-Token: $TOKEN" http://127.0.0.1:8200/ocr | python3 -m json.tool | head -40
+```
+
+返回 `lines: [{text, x, y, w, h, left, top, confidence}]`，`x,y` 是文字块中心的归一化坐标（左上角原点），适合直接点文字（按钮、链接、列表项）。
+
+需要看图标、图片或整体布局时再拉截图：
+
+```bash
 curl -s -H "X-Token: $TOKEN" http://127.0.0.1:8200/screenshot -o /tmp/screen.png
 ```
 
-`/screenshot` 返回最新一帧的 PNG，存成文件后当图片看（需要能看图的模型）。坐标是归一化的：
+`/screenshot` 返回最新一帧的 PNG，存成文件后当图片看（需要能看图的模型）。所有坐标都是归一化的：
 左上角 `(0,0)`，右下角 `(1,1)`，不要用像素值。`/status` 给出画面宽高、`frame_age_ms` 和 `input_ready`。
+
+推荐流程：`/ocr` 找到目标文字 → 点它的 `x,y` → 再 `/ocr` 确认页面变了（没有合适文字可点时再 `/screenshot`）。
 
 动作都用 POST + JSON：
 

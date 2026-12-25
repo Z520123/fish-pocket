@@ -214,6 +214,14 @@ final class PhoneControlServer {
                 } catch {
                     return errorResponse(error, status: 409)
                 }
+            case "/ocr":
+                do {
+                    let lines = try await engine.ocrLines()
+                    let data = try JSONSerialization.data(withJSONObject: ["ok": true, "count": lines.count, "lines": lines])
+                    return Response(status: 200, contentType: "application/json", body: data)
+                } catch {
+                    return errorResponse(error, status: 409)
+                }
             default:
                 return Response.json(["ok": false, "error": "not found"], status: 404)
             }
@@ -317,6 +325,8 @@ final class PhoneControlServer {
     GET  /whoami      服务是否在跑（不用令牌）
     GET  /status      连接状态、画面尺寸、画面年龄
     GET  /screenshot  最新屏幕截图（PNG），存到文件后看图再决定坐标
+    GET  /ocr         本机 OCR：返回画面里每段文字 + 归一化坐标（x,y 中心；left,top,w,h）
+                      推荐先调 /ocr，直接点文字坐标；图标/布局看不清时再 /screenshot
     POST /tap         {"x":0.5,"y":0.5}                    归一化坐标，左上角 (0,0)，右下角 (1,1)
     POST /swipe       {"fromX":0.5,"fromY":0.8,"toX":0.5,"toY":0.2,"duration":0.5}
     POST /type        {"text":"hello"}                     1–32 个可打印 ASCII 字符，先点中输入框

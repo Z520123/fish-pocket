@@ -14,6 +14,7 @@ import Observation
 import PhoneProbeCore
 import PhoneProbeRouting
 import UniformTypeIdentifiers
+import Vision
 
 @_silgen_name("skyphone_set_ddi_dir")
 private func skyphoneSetDDIDir(_ path: UnsafePointer<CChar>) -> Bool
@@ -510,6 +511,53 @@ final class PhoneControlEngine {
         } catch {
             throw EngineError.commandFailed(String(describing: error))
         }
+    }
+
+    // MARK: - OCR
+
+    /// 识别最新画面里的文字（Vision 本机识别，中英文）。返回每行的文字和
+    /// 归一化坐标（x/y 是文字块中心，左上角为原点）。
+    func ocrLines() async throws -> [[String: Any]] {
+        await waitForFreshFrame(maxAge: 0.5, timeout: 2.0)
+        guard let frame = latestFrame, let at = lastFrameAt,
+              Date().timeIntervalSince(at) <= 3 else { throw EngineError.staleFrame }
+        let image = frame.image
+        return try await withCheckedThrowingContinuation { continuation in
+            DispatchQueue.global(qos: .userInitiated).async {
+                do { continuation.resume(returning: try Self.recognizeText(in: image)) }
+                catch { continuation.resume(throwing: error) }
+            }
+        }
+    }
+
+    nonisolated private static func recognizeText(in image: CGImage) throws -> [[String: Any]] {
+        let request = VNRecognizeTextRequest()
+        request.recognitionLevel = .accurate
+        request.recognitionLanguages = ["zh-Hans", "en-US"]
+        request.usesLanguageCorrection = true
+        let handler = VNImageRequestHandler(cgImage: image, orientation: .up, options: [:])
+        try handler.perform([request])
+        let observations = request.results ?? []
+        var lines: [[String: Any]] = []
+        for observation in observations {
+            guard let candidate = observation.topCandidates(1).first else { continue }
+            let box = observation.boundingBox
+            let top = 1.0 - Double(box.origin.y + box.size.height)
+            let centerX = Double(box.origin.x + box.size.width / 2)
+            let centerY = top + Double(box.size.height / 2)
+            lines.append([
+                "text": candidate.string,
+                "x": (centerX * 10000).rounded() / 10000,
+                "y": (centerY * 10000).rounded() / 10000,
+                "w": (Double(box.size.width) * 10000).rounded() / 10000,
+                "h": (Double(box.size.height) * 10000).rounded() / 10000,
+                "left": (Double(box.origin.x) * 10000).rounded() / 10000,
+                "top": (top * 10000).rounded() / 10000,
+                "confidence": Double(candidate.confidence),
+            ])
+        }
+        lines.sort { ($0["top"] as? Double ?? 0) < ($1["top"] as? Double ?? 0) }
+        return lines
     }
 
     // MARK: - developer image files
